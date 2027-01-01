@@ -60,7 +60,6 @@ const ICONS = {
   down: 'M6 9l6 6 6-6',
   close: 'M6 6l12 12M18 6L6 18',
   logout: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H10',
-  ticket: 'M3 7h18v4a2 2 0 0 0 0 3v4H3v-4a2 2 0 0 0 0-3zM14 7v11',
 };
 export function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -177,7 +176,7 @@ export async function startPage(current, { only } = {}) {
         icon('bell'), me.unread ? h('span', { class: 'new' }) : null)),
     me.role === 'parent' ? h('div', { id: 'children' }) : '', // 자녀 요약은 프로필 바로 아래
     ...menus.map(link),
-    ...(teacher ? [groupMenu(current, study, link)] : [...study, ['초대 코드 입력', '/invite', 'ticket']].map(link)),
+    ...(teacher ? [groupMenu(current, study, link)] : study.map(link)), // 초대 코드는 프로필의 수업 추가에서 넣는다
     h('button', { type: 'button', class: 'logout', onclick: (event) => run(event.currentTarget, logout) }, icon('logout'), '로그아웃'),
   );
   if (me.role === 'parent') showChildren().catch(() => {}); // 요약을 못 불러와도 화면은 쓸 수 있다

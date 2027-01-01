@@ -55,7 +55,9 @@ const editCard = () => h('form', { class: 'card account', id: 'edit', onsubmit: 
     h('label', { class: 'field' }, '연락처 (선택)', h('input', { name: 'phone', type: 'tel', value: profile.phone ?? '', maxlength: 20, placeholder: '010-0000-0000', autocomplete: 'tel' }))),
   h('p', { class: 'sub' }, '역할과 가입일, Google 계정은 바꿀 수 없어요.'));
 
-const infoCard = () => h('section', { class: 'card' }, h('h2', {}, profile.role === 'parent' ? '자녀 정보' : '수업 정보'),
+const infoCard = (editing) => h('section', { class: 'card' },
+  h('div', { class: 'row' }, h('h2', { class: 'grow' }, profile.role === 'parent' ? '자녀 정보' : '수업 정보'),
+    profile.role !== 'teacher' && !editing ? h('a', { class: 'button light', href: '/invite' }, '+ 수업 추가') : null),
   h('div', { class: 'grid three info-tiles' }, profile.info.map(([label, value]) => h('div', { class: 'tile' }, h('p', { class: 'sub' }, label), h('strong', {}, value)))));
 
 // 누르면 바로 저장된다. 저장하지 못하면 원래대로 돌린다.
@@ -81,7 +83,7 @@ function draw(editing = false) {
   $('#actions').replaceChildren(...(editing
     ? [button('취소', () => { $('.message').hidden = true; draw(); }, 'gray'), h('button', { type: 'submit', class: 'button white', form: 'edit' }, '저장하기')]
     : [button('수정', () => draw(true), 'white')]));
-  $('#content').replaceChildren(editing ? editCard() : accountCard(), infoCard(), noticeCard());
+  $('#content').replaceChildren(editing ? editCard() : accountCard(), infoCard(editing), noticeCard());
 }
 
 function save(event) {

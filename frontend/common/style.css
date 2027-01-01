@@ -431,9 +431,7 @@ dialog.card { max-height: calc(100vh - 24px); overflow-y: auto; }
 /* 메뉴는 화면을 내려도 그대로 있고, 로그아웃은 늘 맨 아래에 보인다 */
 .sidebar { position: sticky; top: 24px; align-self: flex-start; height: calc(100vh - 48px); overflow-y: auto; }
 .sidebar > * { flex: none; }
-.sidebar .logout { align-self: flex-start; gap: 8px; height: 40px; margin: auto 0 4px 4px; padding: 0 16px; border-radius: 10px; background: #63666e; color: #fff; font-size: 14px; font-weight: 700; }
-.sidebar .logout .icon { width: 18px; height: 18px; }
-.sidebar .logout:hover { background: #73767f; }
+.sidebar .logout { margin-top: auto; color: #fff; font-weight: 700; }
 @media (max-width: 960px) {
   .sidebar { position: static; align-self: auto; height: auto; }
   .sidebar .logout { align-self: center; margin: 0 0 0 auto; }
