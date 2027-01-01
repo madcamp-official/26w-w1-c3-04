@@ -1,4 +1,4 @@
-import { api, avatar, copyButton, dot, h, run, startPage } from './common.js';
+import { api, ask, avatar, copyButton, dot, h, run, startPage } from './common.js';
 import { groupFields, readGroupForm } from './group-form.js';
 
 const list = document.querySelector('#list');
@@ -44,28 +44,17 @@ const member = (student) => h('div', { class: 'member' },
   newCodeButton(student.id),
   h('button', {
     type: 'button', class: 'button light',
-    onclick: () => ask(`${student.name} 학생을 내보낼까요?`, '학부모도 함께 나가고, 학생 초대 코드가 새로 바뀌어요.', '내보내기', async () => {
+    onclick: () => ask(`${student.name} 학생을 내보낼까요?`, '학부모도 함께 나가고, 학생 초대 코드가 새로 바뀌어요.', [['내보내기', async () => {
       await api('DELETE', `/groups/${group.id}/students/${student.id}`);
       await refresh();
-    }),
+    }]]),
   }, '내보내기'));
 
-// 되돌리기 어려운 일은 한 번 더 물어본다.
-function ask(title, text, label, work) {
-  const dialog = h('dialog', { class: 'card', 'aria-label': title, onclose() { dialog.remove(); } },
-    h('h2', {}, title), h('p', { class: 'sub' }, text),
-    h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'button light grow', onclick: () => dialog.close() }, '취소'),
-      h('button', { type: 'button', class: 'button grow', onclick: () => { dialog.close(); run(null, work); } }, label)));
-  document.body.append(dialog);
-  dialog.showModal();
-}
-
 document.querySelector('#archive').addEventListener('click', () => {
-  ask(`${group.name} 그룹을 보관할까요?`, '목록에서 사라지고 초대 코드를 쓸 수 없게 돼요. 기록은 남아요.', '보관하기', async () => {
+  ask(`${group.name} 그룹을 보관할까요?`, '목록에서 사라지고 초대 코드를 쓸 수 없게 돼요. 기록은 남아요.', [['보관하기', async () => {
     await api('POST', `/groups/${group.id}/archive`);
     location.href = '/groups';
-  });
+  }]]);
 });
 
 form.addEventListener('submit', (event) => {

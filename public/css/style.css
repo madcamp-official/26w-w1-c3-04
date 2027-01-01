@@ -266,3 +266,128 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
   .time-row select { grid-column: 1 / 3; }
   .time-row button { grid-area: 1 / 3; }
 }
+
+/* ===== 일정 화면 ===== */
+.icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wrap { flex-wrap: wrap; }
+.end { justify-content: flex-end; }
+.center { text-align: center; }
+.stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.stack.small { gap: 12px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.grid.top, .grid.adjust, .grid.request { align-items: start; }
+.grid.adjust { grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr); }
+.grid.request { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
+.grid.home { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); align-items: start; }
+.summary { color: #d3d5d9; }
+.summary a { color: #fff; font-weight: 700; }
+.big-text { font-size: 17px; }
+.note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tile { overflow-wrap: anywhere; }
+.tile.selected, .tile.pick[aria-pressed='true'] { border-color: var(--ink); background: #fff; }
+.tile.pick { display: flex; flex-direction: column; gap: 4px; width: 100%; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.tile .button { margin-top: 10px; }
+.badge.wait { background: #ede9fe; color: #5b21b6; }
+.badge.ok { background: #dcfce7; color: #166534; }
+.badge.no { background: #fee2e2; color: #991b1b; }
+.card-link { display: flex; justify-content: space-between; text-decoration: none; }
+.card-link span { font-size: 24px; line-height: 1; }
+
+.field select, .field textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: 400 15px/1.6 'Noto Sans KR', sans-serif;
+}
+.field input { min-width: 0; width: 100%; background: #fff; }
+.field textarea { resize: vertical; }
+.field .memo { background: #fefce8; }
+.check { min-height: 44px; cursor: pointer; }
+.check input { width: 22px; height: 22px; accent-color: var(--ink); }
+.choices { display: flex; gap: 8px; }
+.choices input { position: absolute; opacity: 0; }
+.choices span { display: flex; align-items: center; height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.choices input:checked + span { border-color: var(--ink); background: var(--ink); color: #fff; font-weight: 700; }
+.choices input:focus-visible + span { outline: 3px solid #2563eb; outline-offset: 2px; }
+
+/* 수업 블록. --color는 그룹 색 */
+.lesson { display: flex; flex-direction: column; overflow: hidden; padding: 6px 10px; border: 2px solid var(--color); border-radius: 10px; background: var(--color); color: #fff; font-size: 13px; line-height: 1.45; text-decoration: none; }
+.lesson strong { font-size: 14px; }
+.lesson strong, .lesson span { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lesson.pending { border-style: dashed; background: #fff; color: var(--color); }
+.lesson.past { border-color: var(--tile); background: var(--tile); color: var(--sub); }
+.lesson.canceled { border-color: #e9eaec; background: #e9eaec; color: var(--sub); }
+.lesson.canceled strong { text-decoration: line-through; }
+
+.legend { font-size: 14px; margin-right: 8px; }
+.scroll { overflow-x: auto; }
+.day { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; }
+.day.today { border-radius: 50%; background: var(--ink); color: #fff; font-weight: 700; }
+
+/* 교사의 주간 시간표. 한 시간은 56px */
+.week { display: grid; grid-template-columns: 56px repeat(7, minmax(110px, 1fr)); min-width: 840px; padding-bottom: 12px; }
+.week-head { display: flex; align-items: center; justify-content: center; gap: 6px; padding-bottom: 20px; }
+.week .hours span { display: block; height: 56px; color: var(--sub); font-size: 13px; line-height: 1; transform: translateY(-6px); }
+.week .hours span:last-child { height: 0; }
+.week-day { position: relative; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px 56px); }
+.week-day .lesson { position: absolute; }
+
+/* 학생과 학부모의 월간 달력 */
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.month-head { padding: 0 10px 8px; font-size: 14px; }
+.month-day { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 112px; padding: 8px 4px; border-top: 1px solid var(--line); }
+.only-small { display: none; }
+
+/* 홈의 작은 달력 */
+.home-calendar { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 24px; }
+.small-month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px 0; margin-top: 12px; text-align: center; }
+.small-month a { display: flex; flex-direction: column; align-items: center; justify-self: center; width: 40px; height: 46px; padding-top: 6px; border-radius: 10px; text-decoration: none; }
+.small-month a:hover { background: var(--tile); }
+.small-month a.today { background: var(--ink); color: #fff; font-weight: 700; }
+.dots { display: flex; gap: 3px; margin-top: 3px; }
+.dots .dot { width: 6px; height: 6px; }
+.lesson-tile { display: flex; flex-direction: column; gap: 4px; text-decoration: none; }
+.card .lesson-tile strong { font-size: 19px; }
+.lesson-tile.dark { background: var(--ink); color: #fff; }
+
+/* 일정 비교 막대 */
+.compare { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.compare-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 14px; }
+.compare-row.together .name { font-weight: 700; }
+.compare-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track { position: relative; overflow: hidden; height: 34px; border-radius: 8px; background: var(--tile); }
+.track.hours { height: 20px; background: none; color: var(--sub); font-size: 13px; }
+.track.hours span { position: absolute; }
+.bar { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 13px; white-space: nowrap; }
+.bar.busy { border-radius: 8px; background: #c9cbd0; }
+.bar.free { background: #cdeeda; }
+.bar.selected { border-radius: 8px; background: #166534; color: #fff; }
+
+.slots { position: relative; overflow-y: auto; max-height: 300px; }
+.slot { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.slot input { width: 20px; height: 20px; accent-color: var(--ink); }
+.slot:has(:checked) { font-weight: 700; }
+.slot .sub { font-weight: 400; font-size: 14px; }
+.days { display: grid; grid-template-columns: 28px repeat(7, minmax(0, 1fr)) 28px; gap: 4px; }
+.day-button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--ink); font: 400 15px 'Noto Sans KR', sans-serif; cursor: pointer; }
+.day-button[aria-pressed='true'] { border-color: var(--ink); background: var(--ink); color: #fff; font-weight: 700; }
+.day-button:disabled { opacity: .4; cursor: default; }
+dialog.card { max-height: calc(100vh - 24px); overflow-y: auto; }
+
+@media (max-width: 1200px) {
+  .grid.home { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 960px) {
+  .grid.top, .grid.adjust, .grid.request { grid-template-columns: minmax(0, 1fr); }
+  .home-calendar { grid-template-columns: minmax(0, 1fr); }
+  .sidebar a { padding: 0 12px; }
+  /* 달력 칸이 좁아지므로 수업이 있는 날만 목록으로 보여 준다 */
+  .month { display: flex; flex-direction: column; }
+  .month-head, .month-day.blank { display: none; }
+  .month-day { min-height: 0; }
+  .only-small { display: inline; }
+}

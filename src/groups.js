@@ -3,26 +3,20 @@ import express from 'express';
 import { requireRole } from './auth.js';
 import { renewCode, revokeCode } from './codes.js';
 import { UserError } from './errors.js';
+import { readPlace, text, TIME } from './input.js';
 
 const COLORS = ['#2563EB', '#047857', '#7C3AED', '#C2410C'];
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // 화면에서 보낸 값이 올바른지 확인하고, 필요한 값만 골라 돌려준다.
 function readGroup(body) {
-  const text = (value, label, max) => {
-    const result = typeof value === 'string' ? value.trim() : '';
-    if (!result) throw new UserError(400, `${label} 칸을 채워 주세요.`);
-    if (result.length > max) throw new UserError(400, `${label}은(는) ${max}자까지 쓸 수 있어요.`);
-    return result;
-  };
-  const { color, times, place } = body ?? {};
+  const { color, times } = body ?? {};
 
   const group = {
     name: text(body?.name, '그룹 이름', 40),
     subject: text(body?.subject, '과목', 20),
     color,
     times: [],
-    place: null,
+    place: readPlace(body?.place, '기본 장소'),
   };
   if (!COLORS.includes(color)) throw new UserError(400, '색을 골라 주세요.');
 
@@ -35,14 +29,6 @@ function readGroup(body) {
     }
     if (start >= end) throw new UserError(400, '끝나는 시간은 시작 시간보다 늦어야 해요.');
     group.times.push({ weekday, start, end });
-  }
-
-  // 장소는 비워 둘 수 있다.
-  if (place?.name?.trim?.()) {
-    const online = place.type === 'online';
-    const url = online && typeof place.onlineUrl === 'string' ? place.onlineUrl.trim() : '';
-    if (url && !/^https?:\/\//.test(url)) throw new UserError(400, '수업 링크는 https:// 로 시작해야 해요.');
-    group.place = { type: online ? 'online' : 'offline', name: text(place.name, '기본 장소', 80), onlineUrl: url || null };
   }
   return group;
 }
