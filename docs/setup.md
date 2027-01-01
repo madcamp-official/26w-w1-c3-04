@@ -24,13 +24,14 @@ npm run db:setup
 2. 검색창에서 **Google Auth Platform**을 찾아 들어가 앱 이름과 이메일을 채웁니다. 사용자 유형(Audience)은 **외부(External)** 입니다.
 3. **Audience**에서 게시 상태가 테스트(Testing)이면, **Test users**에 로그인해 볼 Google 계정을 추가합니다.
 4. **Clients**에서 **Create client**를 누르고 종류는 **웹 애플리케이션(Web application)** 을 고릅니다.
-5. **승인된 리디렉션 URI(Authorized redirect URIs)** 에 아래 주소를 똑같이 넣습니다.
+5. **승인된 리디렉션 URI(Authorized redirect URIs)** 에 아래 주소를 똑같이 넣습니다. (로그인과 캘린더 연결이 같은 주소를 함께 씁니다. 배포 서버가 있으면 `https://배포주소/auth/google/callback`도 추가합니다.)
 
 ```
 http://localhost:3000/auth/google/callback
 ```
 
-6. 만들어진 클라이언트 ID와 보안 비밀(Client secret)을 `.env`의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`에 넣습니다.
+6. **API 및 서비스 → 라이브러리**에서 **Google Calendar API**를 검색해 **사용(Enable)**을 누릅니다.
+7. 만들어진 클라이언트 ID와 보안 비밀(Client secret)을 `.env`의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`에 넣습니다. (선택: `TOKEN_ENCRYPTION_KEY`에 64자리 랜덤 hex 문자열을 넣으면 전용 암호화 키를 사용하며, 비워 두면 `GOOGLE_CLIENT_SECRET` 기반으로 자동 동작합니다.)
 
 ## 3. 확인하기
 

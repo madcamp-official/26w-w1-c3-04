@@ -41,7 +41,7 @@ async function findPending(tx, userId, id) {
 
 const requestId = (req) => readId(req.params.id, '요청을 찾을 수 없어요.');
 
-export function requestRoutes({ db }) {
+export function requestRoutes({ db, calendarSync = null }) {
   const router = express.Router();
   const teacher = requireRole('teacher');
   const family = requireRole('student', 'parent');
@@ -107,7 +107,7 @@ export function requestRoutes({ db }) {
 
   // 승인. 선생님이 고른 시간을 함께 보내면 그 시간으로 승인한다.
   router.post('/:id/approve', teacher, async (req, res) => {
-    await db.transaction(async (tx) => {
+    const approved = await db.transaction(async (tx) => {
       await lockTeacher(tx, req.user.id);
       const request = await findPending(tx, req.user.id, requestId(req));
       const period = readPeriod(req.body?.date ? req.body : request.new);
@@ -122,12 +122,9 @@ export function requestRoutes({ db }) {
          FROM change_requests r WHERE r.id = $1 AND l.id = r.lesson_id`,
         [request.id],
       );
-      const now = req.body?.date ? req.body : request.new;
-      await notify(tx, [...await studentIds(tx, request.groupId), ...await parentIds(tx, request.groupId)], {
-        type: 'schedule', title: `${shortDate(request.old.date)} 수업이 ${shortDate(now.date)} ${now.start}로 바뀌었어요`,
-        body: `${request.name}, 선생님이 변경 요청을 승인했어요.`, link: `/lesson?id=${request.lessonId}`,
-      });
+      return { groupId: request.groupId, lessonId: request.lessonId };
     });
+    await calendarSync?.pushLessonsForGroup(approved.groupId, [approved.lessonId]);
     res.json({ ok: true });
   });
 

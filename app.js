@@ -2,6 +2,7 @@
 import express from 'express';
 import path from 'node:path';
 import { authRoutes, loadUser } from './src/auth.js';
+import { calendarRoutes, createCalendarSync } from './src/calendar.js';
 import { UserError } from './src/errors.js';
 import { feedbackRoutes } from './src/feedbacks.js';
 import { fileRoutes } from './src/files.js';
@@ -15,7 +16,7 @@ import { requestRoutes } from './src/requests.js';
 
 const publicDir = path.join(import.meta.dirname, 'public');
 
-export function createApp({ db, google, baseUrl }) {
+export function createApp({ db, google, calendarClient = null, cipher = null, baseUrl }) {
   const app = express();
   app.use(express.json());
 
@@ -27,17 +28,15 @@ export function createApp({ db, google, baseUrl }) {
     res.json({ ok: true });
   });
 
+  const calendarSync = createCalendarSync({ db, google, calendarClient, cipher });
+
   app.use(loadUser(db));
+  app.use(calendarRoutes({ db, google, calendarClient, cipher, baseUrl, calendarSync }));
   app.use(authRoutes({ db, google, baseUrl }));
   app.use('/api/groups', groupRoutes({ db }));
   app.use('/api/invites', inviteRoutes({ db }));
-  app.use('/api/lessons', lessonRoutes({ db }));
-  app.use('/api/requests', requestRoutes({ db }));
-  app.use('/api/homeworks', homeworkRoutes({ db }));
-  app.use('/api/files', fileRoutes({ db }));
-  app.use('/api/progress', progressRoutes({ db }));
-  app.use('/api/feedbacks', feedbackRoutes({ db }));
-  app.use('/api/notifications', notificationRoutes({ db }));
+  app.use('/api/lessons', lessonRoutes({ db, calendarSync }));
+  app.use('/api/requests', requestRoutes({ db, calendarSync }));
 
   // 위에서 처리하지 못한 주소
   app.use('/api', (req, res) => {
