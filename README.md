@@ -2,8 +2,8 @@
 
 교사, 학생, 학부모가 과외 일정, 과제, 진도, 피드백을 한곳에서 관리하는 웹 서비스입니다.
 
-> 지금 되는 것: Google 가입과 로그인, 초대 코드로 참여하기, 교사의 수업 그룹 관리, 캘린더와 수업 등록, 일정 변경 요청과 승인, 과제와 파일 제출, 진도, 학부모 피드백, 알림
-> 다음에 만들 것: 프로필 설정, Google Calendar 동기화
+> 지금 되는 것: Google 가입과 로그인, 초대 코드로 참여하기, 교사의 수업 그룹 관리, 캘린더와 수업 등록, 일정 변경 요청과 승인, 과제와 파일 제출, 진도, 학부모 피드백, 알림, 프로필 설정, Google Calendar 양방향 동기화
+> 아직 없는 것: 화면 안의 지도(길찾기 버튼은 네이버 지도로 연결)
 
 내 컴퓨터에서 켜 보려면 [실행 방법](#실행-방법)을 보세요.
 
@@ -26,13 +26,15 @@
 
 ## 기획안
 
-- **주제:**
-- **목적:**
+전체 내용: [기획안](docs/01_기획안.md)
+
+- **주제:** 1:1과 소규모 그룹 과외의 일정, 장소, 과제, 진도, 피드백을 한곳에서 관리하는 웹 서비스
+- **목적:** 메신저, 개인 캘린더, 메모장에 흩어진 과외 운영을 하나로 모으고, 역할마다 볼 수 있는 내용을 나눈다
 - **핵심 기능:**
-  -
-  -
-  -
-- **예상 사용자:**
+  - Google 캘린더와 양방향 동기화하고, 모두 가능한 시간을 찾아 일정을 조율
+  - 학생별 과제 제출과 확인, 단원별 진도율
+  - 학부모만 보는 피드백과 피드백 요청
+- **예상 사용자:** 과외 교사, 학생, 학부모
 - **팀원별 역할:**
 
 
@@ -52,16 +54,26 @@
 
 ## 기능 명세서
 
+전체 내용: [기능 명세서](docs/02_기능명세서.md)
+
 | 기능 | 설명 | 우선순위 |
 |---|---|---|
-|  |  | 필수 |
-|  |  | 필수 |
-|  |  | 선택 |
-|  |  | 선택 |
+| 가입과 로그인 | Google 계정으로 가입하고 역할마다 다른 화면을 봄 | 필수 |
+| 수업 그룹 | 그룹을 만들고 초대 코드로 학생과 학부모를 연결 | 필수 |
+| 캘린더와 일정 조율 | 수업 등록, 모두 가능한 시간 찾기, 변경 요청과 승인 | 필수 |
+| Google 캘린더 동기화 | 양방향 동기화, Google에서 지운 수업은 교사에게 재확인 | 필수 |
+| 과제 | 내기, 파일 제출, 보완 요청, 확인 완료 | 필수 |
+| 진도와 수업 내용 | 단원 체크와 진도율, 공유 내용과 비공개 메모 | 필수 |
+| 피드백과 알림 | 학부모 전용 피드백, 피드백 요청, 앱 안 알림 | 필수 |
+| 프로필 설정 | 이름, 연락처, 사진, 알림 켜고 끄기 | 선택 |
+| 학생 내보내기 | 그룹에서 연결 해제 | 선택 |
+| 길찾기 | 수업 장소를 네이버 지도에서 열기 | 선택 |
 
 ---
 
 ## IA 및 화면 설계서
+
+전체 내용: [화면 설계서](docs/03_화면설계서.md)
 
 ### 서비스 구조 (IA)
 
@@ -81,17 +93,16 @@
 
 <!-- ERD 이미지 또는 테이블 정의 -->
 
-초안입니다. 지금은 아래 표의 테이블만 쓰고 있습니다.
-
 - 테이블 전체: [db/schema.sql](db/schema.sql)
 - 연습용 예시 데이터(가상 인물): [db/seed.sql](db/seed.sql)
 
-### 지금 쓰는 테이블
+### 테이블
 
 | 테이블명 | 설명 |
 |---|---|
 | users | 교사, 학생, 학부모 |
 | sessions | 로그인 상태 |
+| profile_photos | 직접 올린 프로필 사진 |
 | parent_children | 학부모와 자녀 연결 |
 | class_groups | 수업 그룹 |
 | group_members | 그룹에 참여한 학생과 학부모 |
@@ -109,6 +120,8 @@
 | feedbacks | 학부모에게 보낸 피드백 |
 | feedback_requests | 학부모의 피드백 요청 |
 | notifications | 알림 |
+| google_calendars | 사람마다 연결한 Google 캘린더 (연결 토큰은 암호화해서 저장) |
+| google_events | 수업과 Google 일정의 짝 |
 
 이미 만든 데이터베이스에 바뀐 점은 서버를 켤 때 [db/update.js](db/update.js)가 자동으로 적용합니다. 저장된 데이터는 지우지 않습니다.
 
@@ -119,10 +132,17 @@
 | Method | Endpoint | 설명 | 요청 | 응답 | 인증 |
 |---|---|---|---|---|---|
 | GET | /api/health | 서버가 켜져 있는지 확인 | 없음 | `{ "ok": true }` | 필요 없음 |
-| GET | /auth/google | Google 로그인 시작 | 주소 뒤에 `mode`(signup, login), `role`, `name` | Google 화면으로 이동 | 필요 없음 |
+| GET | /auth/google | Google 로그인 시작 | 주소 뒤에 `mode`(signup, login), `role`, `name`, `calendar`(on이면 가입 뒤 캘린더도 연결) | Google 화면으로 이동 | 필요 없음 |
 | GET | /auth/google/callback | Google에서 돌아오는 주소 | Google이 채움 | `/home` 또는 `/invite`로 이동 | 필요 없음 |
+| GET | /auth/google/calendar | Google 캘린더 연결 시작 | 주소 뒤에 `next`(home, invite, 선택) | Google 화면으로 이동 | 로그인 |
 | GET | /api/me | 내 정보 | 없음 | `{ name, role, email, photoUrl, unread }` (`unread`는 새 알림이 있는지) | 로그인 |
 | POST | /api/logout | 로그아웃 | 없음 | `{ ok }` | 필요 없음 |
+| GET | /api/profile | 프로필과 역할별 정보 | 없음 | `{ name, role, email, phone, photoUrl, joinedDate, notify, info }` | 로그인 |
+| PUT | /api/profile | 이름과 연락처 바꾸기 | `{ name, phone }` | `{ ok }` | 로그인 |
+| PUT | /api/profile/notify | 알림 켜고 끄기. 보낸 것만 바뀜 | `{ schedule, homework, feedback }` (true, false) | `{ ok }` | 로그인 |
+| GET | /api/profile/photo | 내가 올린 사진 | 없음 | 사진 | 로그인 |
+| PUT | /api/profile/photo | 사진 바꾸기 (JPG, PNG, 5MB까지) | 본문은 파일 | `{ photoUrl }` | 로그인 |
+| DELETE | /api/profile/photo | 기본 이미지로 바꾸기 | 없음 | `{ ok }` | 로그인 |
 | GET | /api/groups | 내 수업 그룹 목록. 교사에게는 학생 명단과 초대 코드도 줌 | 없음 | 그룹 목록 | 로그인 |
 | POST | /api/groups | 그룹 만들기 | `{ name, subject, color, times, place }` | `{ id, studentCode }` | 교사 |
 | PUT | /api/groups/:id | 그룹 고치기 | 만들기와 같음 | `{ ok }` | 만든 교사 |
@@ -138,7 +158,13 @@
 | PUT | /api/lessons/:id | 시간과 장소 바꾸기 | `{ date, start, end, place, force }` | `{ ok }` | 만든 교사 |
 | PUT | /api/lessons/:id/notes | 수업 내용과 비공개 메모 저장 | `{ sharedNote, memo }` | `{ ok }` | 만든 교사 |
 | PUT | /api/lessons/:id/canceled | 휴강하기, 휴강 취소하기 | `{ canceled, force }` | `{ ok }` | 만든 교사 |
+| POST | /api/lessons/:id/keep | Google에서 지운 수업을 그대로 하기 (Google에 다시 추가) | 없음 | `{ ok }` | 만든 교사 |
 | DELETE | /api/lessons/:id | 수업 지우기. `?following=1`이면 이후 반복 수업도 | 없음 | `{ ok }` | 만든 교사 |
+| GET | /api/calendar/status | Google 캘린더 연결 상태 | 없음 | `{ configured, connected, status, calendarId, pushEnabled, pullEnabled, lastSyncedAt, calendars }` | 로그인 |
+| POST | /api/calendar/sync | 지금 동기화 | 없음 | `{ ok, pulled, pushed, lastSyncedAt }` | 로그인 |
+| PUT | /api/calendar/settings | 내보내기, 가져오기, 저장할 캘린더 바꾸기 | `{ pushEnabled, pullEnabled, calendarId }` | 바뀐 설정 | 로그인 |
+| GET | /api/calendar/google-events | 내 Google 개인 일정 (70일까지) | 주소 뒤에 `from`, `to` | 일정 목록 | 로그인 |
+| DELETE | /api/calendar/connection | 연결 해제 | 없음 | `{ ok }` | 로그인 |
 | GET | /api/requests | 변경 요청 목록. 교사는 받은 것, 나머지는 본인과 가족이 보낸 것 | 없음 | 요청 목록 | 로그인 |
 | POST | /api/requests | 일정 변경 요청 | `{ lessonId, date, start, end, place, reason }` (`place`는 장소 이름) | `{ id }` | 학생, 학부모 |
 | POST | /api/requests/:id/approve | 승인. 시간을 보내면 그 시간으로 승인 | `{}` 또는 `{ date, start, end, force }` | `{ ok }` | 만든 교사 |
@@ -162,7 +188,7 @@
 | PUT | /api/feedbacks/:id | 피드백 고치기 | `{ title, body }` | `{ ok }` | 만든 교사 |
 | DELETE | /api/feedbacks/:id | 피드백 지우기 | 없음 | `{ ok }` | 만든 교사 |
 | POST | /api/feedbacks/requests | 피드백 요청 | `{ groupId, studentId }` | `{ ok }` | 학부모 |
-| GET | /api/notifications | 최근 알림 50개 | 없음 | 알림 목록 | 로그인 |
+| GET | /api/notifications | 최근 알림 50개 | 없음 | 알림 목록 (`recheckId`가 있으면 Google에서 지워서 확인이 필요한 수업) | 로그인 |
 | POST | /api/notifications/read | `lastId`까지 읽은 것으로 표시 | `{ lastId }` | `{ ok }` | 로그인 |
 
 파일은 사진, PDF, 한글, 워드만 되고 하나에 10MB, 과제마다 5개까지입니다. 올린 파일은 `fileIds`에 넣어 저장하거나 제출해야 남습니다.
@@ -170,6 +196,13 @@
 `times`는 `[{ "weekday": 2, "start": "17:00", "end": "18:30" }]` 모양이고 1이 월요일, 7이 일요일입니다. `place`는 `{ "type": "offline", "name": "한빛 스터디카페 2층" }` 모양이며 비워 둘 수 있습니다. 날짜는 `"2027-01-20"`, 시간은 `"16:00"` 모양이고 모두 한국 시간입니다.
 
 수업 시간이 선생님이나 학생의 다른 수업과 겹치면 409와 함께 `{ "error": "이유", "conflict": true }`를 줍니다. `force: true`를 넣어 다시 보내면 겹쳐도 저장합니다.
+
+### Google 캘린더 동기화
+
+- TutorLog에서 수업을 등록하거나 바꾸면 연결한 교사, 학생, 학부모의 Google 캘린더에 바로 저장됩니다.
+- Google에서 바꾼 내용은 홈이나 캘린더 화면을 열 때(마지막 동기화에서 1분이 지났으면) 또는 "지금 동기화"를 누를 때 가져옵니다. 교사가 바꾼 것만 수업에 반영됩니다.
+- 교사가 Google에서 수업을 지우면 자동으로 휴강하지 않고, 알림에서 휴강할지 다시 추가할지 묻습니다.
+- 개인 일정은 본인에게만 보이고, 다른 사람에게는 가능한 시간을 찾을 때 "바쁨"으로만 보입니다.
 
 ### 에러
 
@@ -183,9 +216,11 @@
 | 404 | 없는 주소, 그룹, 코드 (남의 그룹도 포함) |
 | 409 | 다른 수업과 겹치거나 이미 처리된 요청 |
 | 410 | 기간이 지난 초대 코드 |
-| 413 | 파일이 10MB보다 큼 |
+| 413 | 파일이 너무 큼 (과제 10MB, 프로필 사진 5MB) |
 | 429 | 초대 코드를 10번 틀림 (10분 뒤 다시 가능) |
 | 500 | 서버 문제 |
+| 502 | Google 캘린더와 동기화하지 못함 |
+| 503 | 서버에 Google 키가 없음 |
 
 ---
 
@@ -243,7 +278,7 @@ npm run dev
 |---|---|
 | `server.js` | 서버를 켭니다 |
 | `app.js` | 주소마다 무엇을 보내 줄지 정합니다 |
-| `src/` | 로그인, 수업 그룹, 초대 코드, 수업 일정, 변경 요청, 과제, 진도, 피드백, 알림 기능 |
+| `src/` | 로그인, 수업 그룹, 초대 코드, 수업 일정, 변경 요청, 과제, 진도, 피드백, 알림, 프로필, Google 캘린더 동기화 기능 |
 | `public/` | 브라우저가 받는 화면 (HTML, CSS, JavaScript, 아이콘) |
 | `db/` | 데이터베이스 테이블, 예시 데이터, 이미 만든 데이터베이스를 고치는 코드 |
 | `docs/setup.md` | 데이터베이스와 Google 로그인 설정 방법 |
@@ -255,9 +290,9 @@ npm run dev
 |---|---|
 | Frontend | HTML, CSS, JavaScript |
 | Backend | Node.js, Express |
-| Database | Supabase (PostgreSQL) 예정 |
-| Deployment | Render 예정 |
-| 기타 |  |
+| Database | Supabase (PostgreSQL) |
+| Deployment | Render |
+| 기타 | Google 로그인, Google Calendar API |
 
 ---
 

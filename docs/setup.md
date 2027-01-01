@@ -33,6 +33,12 @@ http://localhost:3000/auth/google/callback
 6. **API 및 서비스 → 라이브러리**에서 **Google Calendar API**를 검색해 **사용(Enable)**을 누릅니다.
 7. 만들어진 클라이언트 ID와 보안 비밀(Client secret)을 `.env`의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`에 넣습니다. (선택: `TOKEN_ENCRYPTION_KEY`에 64자리 랜덤 hex 문자열을 넣으면 전용 암호화 키를 사용하며, 비워 두면 `GOOGLE_CLIENT_SECRET` 기반으로 자동 동작합니다.)
 
+> 게시 상태가 테스트(Testing)인 동안에는 캘린더 연결이 7일마다 만료됩니다. 화면에 "재연결 필요"가 나오면 다시 연결하면 됩니다.
+
+### 배포한 서버(Render)에서는
+
+Render의 **Environment**에도 `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `BASE_URL`(배포 주소)을 넣습니다. 내 컴퓨터와 배포 서버가 같은 데이터베이스를 쓰면 `TOKEN_ENCRYPTION_KEY`는 둘 다 비워 두거나 둘 다 같은 값을 넣어야 합니다. 값이 다르면 캘린더 연결이 풀립니다.
+
 ## 3. 확인하기
 
 `npm run dev`를 다시 실행하고 http://localhost:3000 에서 가입해 봅니다.
@@ -46,6 +52,8 @@ http://localhost:3000/auth/google/callback
 | `redirect_uri_mismatch` | 2번의 5에 넣은 주소가 글자 하나까지 같은지 |
 | "Google 로그인이 아직 설정되지 않았어요" | `.env`에 키 두 개를 넣고 서버를 다시 켰는지 |
 | `password authentication failed` | `DATABASE_URL`의 비밀번호 |
+| 캘린더를 연결했는데 동기화하지 못했다고 나올 때 | 2번의 6에서 Google Calendar API를 사용으로 바꿨는지 |
+| Google 화면에 "확인하지 않은 앱"이 나올 때 | 우리가 만든 앱이 아직 심사 전이라서 나옵니다. 고급을 누르고 계속하면 됩니다 |
 | `ENOTFOUND` | Session pooler 주소를 복사했는지 |
 
 ## 자동 확인(npm test)을 전부 돌리려면

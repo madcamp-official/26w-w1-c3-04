@@ -3,11 +3,10 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { requireRole } from './auth.js';
 import { UserError } from './errors.js';
-import { parentIds, studentIds } from './family.js';
 import { koreaTime, optionalText, readDate, readId, readPeriod, readPlace } from './input.js';
-import { notify } from './notifications.js';
 import {
-  checkConflict, findBusy, findGroup, findLesson, findOrAddPlace, findPeople, listLessons, lockTeacher, overlaps, shortDate,
+  checkConflict, closeRequests, findBusy, findGroup, findLesson, findOrAddPlace, findPeople, keepLesson, listLessons, lockTeacher,
+  overlaps, shortDate, tellFamilies,
 } from './schedule.js';
 
 const MINUTE = 60 * 1000;
@@ -17,22 +16,6 @@ const OPEN = '09:00'; // 가능한 시간은 9시부터 22시 사이에서 찾�
 const CLOSE = '22:00';
 
 const lessonId = (req) => readId(req.params.id, '수업을 찾을 수 없어요.');
-
-// 선생님이 일정을 직접 바꾸면 기다리던 변경 요청은 끝난 것으로 한다.
-async function closeRequests(tx, id, reason) {
-  await tx.query(
-    `UPDATE change_requests SET status = 'rejected', reject_reason = $2, decided_at = now()
-     WHERE lesson_id = $1 AND status = 'pending'`,
-    [id, reason],
-  );
-}
-
-// 그룹의 학생과 학부모 모두에게 일정 알림을 보낸다.
-async function tellFamilies(tx, lesson, title) {
-  await notify(tx, [...await studentIds(tx, lesson.groupId), ...await parentIds(tx, lesson.groupId)], {
-    type: 'schedule', title, body: `${lesson.name} ${shortDate(lesson.date)} ${lesson.start} 수업`, link: `/lesson?id=${lesson.id}`,
-  });
-}
 
 const toTime = (date) => date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' });
 
@@ -141,7 +124,7 @@ export function lessonRoutes({ db, calendarSync = null }) {
     res.status(201).json({ ids });
   });
 
-  // 아래 네 가지는 모두 "내 수업을 찾아서 바꾸기"라서 같은 순서로 처리한다.
+  // 아래는 모두 "내 수업을 찾아서 바꾸기"라서 같은 순서로 처리한다.
   const change = (work, afterCommit = null) => async (req, res) => {
     const result = await db.transaction(async (tx) => {
       await lockTeacher(tx, req.user.id);
@@ -164,6 +147,8 @@ export function lessonRoutes({ db, calendarSync = null }) {
       lesson.id, period.start, period.end, await findOrAddPlace(tx, lesson.groupId, place),
     ]);
     await closeRequests(tx, lesson.id, '선생님이 일정을 직접 바꿨어요.');
+    await keepLesson(tx, lesson.id);
+    await tellFamilies(tx, lesson, `수업이 ${shortDate(req.body.date)} ${req.body.start}로 바뀌었어요`);
   }, syncLesson));
 
   // 수업 내용(모두 봄)과 비공개 메모(교사만 봄) 저장
@@ -189,7 +174,12 @@ export function lessonRoutes({ db, calendarSync = null }) {
     if (canceled) await closeRequests(tx, lesson.id, '휴강한 수업이에요.');
     else if (req.body.force !== true) await checkConflict(tx, lesson.groupId, [readPeriod(lesson)], lesson.id);
     await tx.query('UPDATE lessons SET status = $2, updated_at = now() WHERE id = $1', [lesson.id, canceled ? 'canceled' : 'scheduled']);
+    if (!canceled) await keepLesson(tx, lesson.id);
+    await tellFamilies(tx, lesson, canceled ? '수업이 휴강됐어요' : '휴강했던 수업을 다시 해요');
   }, syncLesson));
+
+  // Google 캘린더에서 지운 수업을 그대로 하기로 한다. Google 캘린더에 다시 저장된다.
+  router.post('/:id/keep', teacher, change((tx, lesson) => keepLesson(tx, lesson.id), syncLesson));
 
   // 잘못 등록한 수업 지우기. ?following=1 이면 함께 반복으로 만든 이후 수업도 지운다.
   router.delete('/:id', teacher, change(async (tx, lesson, req) => {

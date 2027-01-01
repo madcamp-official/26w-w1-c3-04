@@ -106,7 +106,7 @@ export function homeworkRoutes({ db }) {
     const input = readHomework(req.body);
     await db.transaction(async (tx) => {
       const homework = await findHomework(tx, req.user.id, homeworkId(req));
-      await tx.query('UPDATE homeworks SET title = $2, description = $3, due_at = $4 WHERE id = $1', [
+      await tx.query('UPDATE homeworks SET title = $2, description = $3, due_at = $4, late_told_at = CASE WHEN $4 > now() THEN NULL ELSE late_told_at END WHERE id = $1', [
         homework.id, input.title, input.description, input.due,
       ]);
       await keepFiles(tx, 'homework_id', homework.id, req.body.fileIds ?? []);

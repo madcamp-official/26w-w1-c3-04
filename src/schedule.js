@@ -1,5 +1,7 @@
 // 수업과 변경 요청이 함께 쓰는 기능: 수업 찾기, 겹치는 시간 찾기, 장소 저장.
 import { UserError } from './errors.js';
+import { parentIds, studentIds } from './family.js';
+import { notify } from './notifications.js';
 
 // 사용자($1)가 볼 수 있는 그룹(g)인지 확인하는 SQL
 export const CAN_SEE = `g.status = 'active' AND (g.teacher_id = $1 OR EXISTS (
@@ -9,6 +11,10 @@ export const CAN_SEE = `g.status = 'active' AND (g.teacher_id = $1 OR EXISTS (
 export const dateSql = (column) => `to_char(${column} AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD')`;
 export const timeSql = (column) => `to_char(${column} AT TIME ZONE 'Asia/Seoul', 'HH24:MI')`;
 
+// 교사($1)가 Google 캘린더에서 지운 수업(l)인지 확인하는 SQL. 휴강할지 다시 추가할지 교사가 정해야 한다.
+export const RECHECK = `(g.teacher_id = $1 AND l.status <> 'canceled' AND EXISTS (
+  SELECT 1 FROM google_events ge WHERE ge.lesson_id = l.id AND ge.user_id = $1 AND ge.deleted_at IS NOT NULL))`;
+
 const LESSONS = `
   SELECT l.id, l.group_id AS "groupId", g.name, g.color, l.status,
          ${dateSql('l.starts_at')} AS date, ${timeSql('l.starts_at')} AS start, ${timeSql('l.ends_at')} AS "end",
@@ -16,7 +22,8 @@ const LESSONS = `
          l.repeat_id IS NOT NULL AS repeats, l.shared_note AS "sharedNote",
          CASE WHEN p.id IS NOT NULL THEN
            json_build_object('type', p.type, 'name', p.name, 'guide', p.guide, 'onlineUrl', p.online_url) END AS place,
-         EXISTS (SELECT 1 FROM change_requests r WHERE r.lesson_id = l.id AND r.status = 'pending') AS pending
+         EXISTS (SELECT 1 FROM change_requests r WHERE r.lesson_id = l.id AND r.status = 'pending') AS pending,
+         ${RECHECK} AS recheck
   FROM lessons l
   JOIN class_groups g ON g.id = l.group_id
   LEFT JOIN places p ON p.id = l.place_id`;
@@ -52,6 +59,25 @@ export async function findGroup(db, userId, groupId) {
 export async function lockTeacher(tx, teacherId) {
   await tx.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [teacherId]);
 }
+
+// 일정이 바뀌면 기다리던 변경 요청은 끝난 것으로 한다.
+export async function closeRequests(tx, id, reason) {
+  await tx.query(
+    `UPDATE change_requests SET status = 'rejected', reject_reason = $2, decided_at = now()
+     WHERE lesson_id = $1 AND status = 'pending'`,
+    [id, reason],
+  );
+}
+
+// 그룹의 학생과 학부모 모두에게 일정 알림을 보낸다.
+export async function tellFamilies(tx, lesson, title) {
+  await notify(tx, [...await studentIds(tx, lesson.groupId), ...await parentIds(tx, lesson.groupId)], {
+    type: 'schedule', title, body: `${lesson.name} ${shortDate(lesson.date)} ${lesson.start} 수업`, link: `/lesson?id=${lesson.id}`,
+  });
+}
+
+// 교사가 Google에서 지웠던 수업을 계속하기로 하면 부른다. 지운 일정과의 짝을 끊어서 다음에 새로 저장되게 한다.
+export const keepLesson = (tx, id) => tx.query('DELETE FROM google_events WHERE lesson_id = $1 AND deleted_at IS NOT NULL', [id]);
 
 // 그룹의 선생님과 학생들. 선생님이 맨 앞이다.
 export async function findPeople(db, groupId) {

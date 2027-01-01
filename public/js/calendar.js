@@ -5,6 +5,7 @@ import {
   addDays, dateText, dayNumber, firstDay, isDate, lastDay, monday, monthText, nextMonth, toMinutes, toTime, today, weekday,
 } from './dates.js';
 import { timeRange } from './schedule.js';
+import { syncIfOld } from './sync.js';
 
 const HOUR = 56; // 한 시간의 높이(px). style.css의 .week와 같아야 한다.
 const box = document.querySelector('#calendar');
@@ -44,13 +45,14 @@ function formatSyncTime(iso) {
 
 const note = (lesson) => {
   if (lesson.status === 'canceled') return '휴강';
+  if (lesson.recheck) return '재확인 필요';
   return lesson.pending ? '변경 요청 중' : null;
 };
 
 // 수업 블록. 누르면 수업 상세로 간다.
 function lessonBlock(lesson) {
   const link = h('a', {
-    class: `lesson ${lesson.status === 'canceled' ? 'canceled' : lesson.pending ? 'pending' : !teacher && lesson.ended ? 'past' : ''}`,
+    class: `lesson ${lesson.status === 'canceled' ? 'canceled' : lesson.recheck ? 'recheck' : lesson.pending ? 'pending' : !teacher && lesson.ended ? 'past' : ''}`,
     href: `/lesson?id=${lesson.id}`,
     'aria-label': `${lesson.name} ${dateText(lesson.date)} ${timeRange(lesson)} ${note(lesson) ?? ''}`,
   }, h('strong', {}, lesson.name),
@@ -249,6 +251,10 @@ function renderSyncPanel() {
     syncState.pushEnabled = updated.pushEnabled;
     syncState.pullEnabled = updated.pullEnabled;
     syncState.calendarId = updated.calendarId;
+    if (patch.calendarId) { // 새로 고른 캘린더에 수업을 저장한다
+      syncState.lastSyncedAt = (await api('POST', '/calendar/sync')).lastSyncedAt;
+      showNotice('캘린더를 바꿨어요. 예전 캘린더에 저장된 수업은 그대로 남아 있으니 필요 없으면 Google에서 지워 주세요.', true);
+    }
     renderSyncPanel();
     renderLegend();
     await draw();
@@ -348,6 +354,10 @@ run(null, async () => {
   renderLegend();
 
   await draw();
+  syncIfOld(syncState).then(async (changed) => {
+    renderSyncPanel(); // 최근 동기화 시각
+    if (changed) await draw();
+  }).catch(() => {});
 
   const synced = params.get('calendar_synced');
   const calendarError = params.get('calendar_error');

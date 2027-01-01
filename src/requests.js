@@ -5,7 +5,7 @@ import { UserError } from './errors.js';
 import { parentIds, studentIds } from './family.js';
 import { optionalText, readId, readPeriod } from './input.js';
 import { notify } from './notifications.js';
-import { CAN_SEE, checkConflict, dateSql, findLesson, findOrAddPlace, lockTeacher, shortDate, timeSql } from './schedule.js';
+import { CAN_SEE, checkConflict, dateSql, findLesson, findOrAddPlace, keepLesson, lockTeacher, shortDate, timeSql } from './schedule.js';
 
 const time = (prefix) => `json_build_object('date', ${dateSql(`r.${prefix}_starts_at`)},
   'start', ${timeSql(`r.${prefix}_starts_at`)}, 'end', ${timeSql(`r.${prefix}_ends_at`)},
@@ -122,6 +122,12 @@ export function requestRoutes({ db, calendarSync = null }) {
          FROM change_requests r WHERE r.id = $1 AND l.id = r.lesson_id`,
         [request.id],
       );
+      await keepLesson(tx, request.lessonId);
+      const now = req.body?.date ? req.body : request.new;
+      await notify(tx, [...await studentIds(tx, request.groupId), ...await parentIds(tx, request.groupId)], {
+        type: 'schedule', title: `${shortDate(request.old.date)} 수업이 ${shortDate(now.date)} ${now.start}로 바뀌었어요`,
+        body: `${request.name}, 선생님이 변경 요청을 승인했어요.`, link: `/lesson?id=${request.lessonId}`,
+      });
       return { groupId: request.groupId, lessonId: request.lessonId };
     });
     await calendarSync?.pushLessonsForGroup(approved.groupId, [approved.lessonId]);

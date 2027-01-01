@@ -89,8 +89,18 @@ export function createGoogle({ clientId, clientSecret, baseUrl }) {
 export function createCalendarClient({ google, fetchImpl = fetch } = {}) {
   if (!google) return null;
 
+  // 접근 토큰은 1시간 동안 쓸 수 있다. 요청마다 새로 받으면 느려서 50분 동안 기억해 둔다.
+  const tokens = new Map();
+  async function accessTokenFor(refreshToken) {
+    const saved = tokens.get(refreshToken);
+    if (saved && saved.until > Date.now()) return saved.token;
+    const token = await google.getAccessToken(refreshToken);
+    tokens.set(refreshToken, { token, until: Date.now() + 50 * 60 * 1000 });
+    return token;
+  }
+
   async function request(refreshToken, method, endpoint, body) {
-    const accessToken = await google.getAccessToken(refreshToken);
+    const accessToken = await accessTokenFor(refreshToken);
     const res = await fetchImpl(`${CALENDAR_API}${endpoint}`, {
       method,
       headers: {
@@ -98,14 +108,16 @@ export function createCalendarClient({ google, fetchImpl = fetch } = {}) {
         ...(body && { 'content-type': 'application/json' }),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15000), // Google이 답하지 않아도 계속 기다리지 않는다
     });
     if (res.status === 204) return null;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      if (res.status === 401) tokens.delete(refreshToken);
       const reason = data?.error?.errors?.[0]?.reason ?? null;
       const message = data?.error?.message ?? `Google Calendar API 오류 (${res.status})`;
       throw new GoogleApiError(res.status, message, {
-        reconnect: res.status === 401 || reason === 'authError',
+        reconnect: res.status === 401 || reason === 'authError' || reason === 'insufficientPermissions', // 동의 화면에서 캘린더를 체크하지 않은 경우도
         code: reason,
       });
     }

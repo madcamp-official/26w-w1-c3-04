@@ -3,6 +3,7 @@ import { api, DAYS, dot, h, progressBar, run, startPage, timeText } from './comm
 import { addDays, dateText, dayNumber, firstDay, lastDay, monthText, nearText, today, weekday } from './dates.js';
 import { requestTile, timeRange } from './schedule.js';
 import { badge, byDue, cardLink, homeworkBadge, isFinished, progressOf } from './study.js';
+import { syncIfOld } from './sync.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -96,6 +97,17 @@ function drawFamily(groups, progress, requests, feedback, past) {
     tiles.length ? h('div', { class: 'stack small' }, tiles) : h('p', { class: 'sub' }, feedback ? '아직 받은 피드백이 없어요.' : '최근 한 달 동안 선생님이 쓴 수업 내용이 없어요.'));
 }
 
+// Google 캘린더가 연결되지 않았을 때만 안내한다. 동기화 상태는 캘린더 화면에서 본다.
+function showCalendarLink(calendar) {
+  const box = $('#home-google-sync');
+  if (!calendar?.configured || (calendar.connected && calendar.status === 'connected')) return;
+  box.hidden = false;
+  if (calendar.status === 'reconnect_needed') {
+    box.replaceChildren(h('span', { class: 'badge warn' }, '재연결 필요'), h('span', { class: 'grow sub' }, 'Google 캘린더 연결이 만료됐어요.'),
+      h('a', { class: 'button', href: '/auth/google/calendar' }, '다시 연결'));
+  }
+}
+
 run(null, async () => {
   const me = await startPage('홈');
   const teacher = me.role === 'teacher';
@@ -103,40 +115,15 @@ run(null, async () => {
   $('h1').textContent = `안녕하세요, ${me.name}${title}`;
 
   const from = firstDay(today());
-  const [groups, all, requests, calStatus] = await Promise.all([
-    api('GET', '/groups'),
-    api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`),
-    api('GET', '/requests'),
+  const [groups, all, requests, progress, homeworks, feedback, past, calendar] = await Promise.all([
+    api('GET', '/groups'), api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`), api('GET', '/requests'),
+    api('GET', '/progress'), api('GET', '/homeworks'),
+    me.role === 'student' ? null : api('GET', '/feedbacks'),
+    me.role === 'student' ? api('GET', `/lessons?from=${addDays(today(), -30)}&to=${today()}`) : null,
     api('GET', '/calendar/status').catch(() => null),
   ]);
-  const homeSync = $('#home-google-sync');
-  if (homeSync && calStatus) {
-    if (calStatus.connected && calStatus.status === 'connected') {
-      homeSync.replaceChildren(
-        h('span', { class: 'badge ok' }, 'Google 캘린더 연결됨'),
-        h('span', { class: 'grow sub' }, '수업 일정이 자동으로 양방향 동기화돼요.'),
-        h('button', {
-          type: 'button',
-          class: 'button light',
-          onclick: (event) => run(event.currentTarget, async () => {
-            const r = await api('POST', '/calendar/sync');
-            const msg = document.querySelector('.message');
-            if (msg) {
-              msg.textContent = `Google 캘린더 동기화 완료 (가져옴 ${r.pulled}건 · 내보냄 ${r.pushed}건)`;
-              msg.classList.add('ok');
-              msg.hidden = false;
-            }
-          }),
-        }, '지금 동기화'),
-      );
-    } else if (calStatus.connected && calStatus.status === 'reconnect_needed') {
-      homeSync.replaceChildren(
-        h('span', { class: 'badge warn' }, '재연결 필요'),
-        h('span', { class: 'grow sub' }, 'Google 캘린더 인증이 만료되었어요.'),
-        h('a', { class: 'button', href: '/auth/google/calendar' }, '다시 연결'),
-      );
-    }
-  }
+  showCalendarLink(calendar);
+  syncIfOld(calendar).then((changed) => { if (changed) location.reload(); });
   const lessons = all.filter((lesson) => lesson.status !== 'canceled');
   const coming = lessons.filter((lesson) => !lesson.ended);
   const todays = lessons.filter((lesson) => lesson.date === today());

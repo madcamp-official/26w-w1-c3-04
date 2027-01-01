@@ -426,6 +426,169 @@ test('일정 변경을 요청하고 승인하거나 거절한다', { skip }, asy
   assert.equal((await ask(student, 2)).status, 409);
 });
 
+// 파일 하나를 올리고 번호를 돌려받는다.
+async function upload(user, path, name, content = 'photo') {
+  const res = await fetch(`${url}/api${path}?name=${encodeURIComponent(name)}`, {
+    method: 'POST', headers: { cookie: user.cookie, 'content-type': 'application/octet-stream' }, body: content,
+  });
+  return { status: res.status, data: await res.json() };
+}
+const open = (user, id) => fetch(`${url}/api/files/${id}`, { headers: { cookie: user.cookie } });
+const noticesOf = async (user) => (await api(user, 'GET', '/notifications')).data.map((n) => n.title);
+
+test('과제를 내고, 제출하고, 확인한다', { skip }, async () => {
+  const { teacher, student, parent, groupId, studentCode } = await makeClass('hw');
+  const friend = await signIn('hw-f', 'student', 'signup', '이서연');
+  const outsider = await signIn('hw-x', 'teacher');
+  const homework = { groupId, title: '삼각함수 12문제', description: '84쪽', date: '2090-01-14', time: '17:00' };
+
+  assert.equal((await api(student, 'POST', '/homeworks', homework)).status, 403);
+  assert.equal((await api(outsider, 'POST', '/homeworks', homework)).status, 404);
+  for (const change of [{ title: '' }, { date: '2020-01-01' }, { time: 'x' }]) {
+    assert.equal((await api(teacher, 'POST', '/homeworks', { ...homework, ...change })).status, 400);
+  }
+  const { id } = (await api(teacher, 'POST', '/homeworks', homework)).data;
+  assert.equal((await noticesOf(student))[0], '새 과제가 올라왔어요');
+  assert.equal((await noticesOf(parent))[0], '새 과제가 올라왔어요');
+  // 나중에 온 학생도 마감 전 과제를 받는다
+  await api(friend, 'POST', `/invites/${studentCode}/join`);
+  assert.equal((await api(teacher, 'GET', '/homeworks')).data[0].students.length, 2);
+
+  const guide = await upload(teacher, `/homeworks/${id}/files`, '교재.pdf');
+  assert.equal((await api(teacher, 'PUT', `/homeworks/${id}`, { ...homework, title: '12문제', fileIds: [guide.data.id] })).status, 200);
+  assert.equal((await open(parent, guide.data.id)).status, 200);
+  assert.equal((await open(outsider, guide.data.id)).status, 404);
+
+  // 제출하기를 누르기 전에는 선생님에게 파일이 보이지 않는다
+  const path = `/homeworks/${id}/submission`;
+  const see = async (user) => (await api(user, 'GET', `/homeworks/${id}`)).data.students[0];
+  assert.equal((await upload(student, `${path}/files`, 'bad.html')).status, 400);
+  assert.equal((await upload(parent, `${path}/files`, 'a.jpg')).status, 403);
+  assert.equal((await upload(student, `${path}/files`, 'big.jpg', Buffer.alloc(10 * 1024 * 1024 + 1))).status, 413);
+  const first = (await upload(student, `${path}/files`, '숙제 1.jpg')).data.id;
+  const second = (await upload(student, `${path}/files`, '숙제 2.jpg')).data.id;
+  assert.deepEqual((await see(teacher)).files, []);
+  assert.equal((await api(student, 'POST', path, { fileIds: [] })).status, 400);
+  assert.equal((await api(student, 'POST', path, { fileIds: [guide.data.id] })).status, 404);
+  assert.equal((await api(student, 'POST', path, { fileIds: [second], memo: '9번 확인 부탁드려요' })).status, 200);
+  const sent = await see(teacher);
+  assert.deepEqual([sent.status, sent.memo, sent.files], ['submitted', '9번 확인 부탁드려요', [{ id: second, name: '숙제 2.jpg', image: true }]]);
+  assert.equal((await open(teacher, first)).status, 404); // 고르지 않은 파일은 지워진다
+  const file = await open(parent, second);
+  assert.equal(file.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await file.text(), 'photo');
+
+  // 다른 학생은 친구의 제출물을 볼 수 없다
+  assert.equal((await open(friend, second)).status, 404);
+  assert.deepEqual((await api(friend, 'GET', `/homeworks/${id}`)).data.students.map((s) => s.name), ['이서연']);
+
+  const review = `/homeworks/${id}/students/${sent.id}/review`;
+  assert.equal((await api(student, 'POST', review, { status: 'confirmed' })).status, 403);
+  assert.equal((await api(outsider, 'POST', review, { status: 'confirmed' })).status, 404);
+  assert.equal((await api(teacher, 'POST', review, { status: 'redo' })).status, 400);
+  await api(teacher, 'POST', review, { status: 'redo', redoNote: '3번 다시' });
+  assert.equal((await see(student)).redoNote, '3번 다시');
+  assert.equal((await noticesOf(student))[0], '보완할 과제가 있어요');
+  await api(student, 'POST', path, { fileIds: [second], memo: '고쳤어요' });
+  await api(teacher, 'POST', review, { status: 'confirmed' });
+  assert.equal((await api(student, 'POST', path, { fileIds: [second] })).status, 409);
+  assert.equal((await see(parent)).status, 'confirmed');
+
+  await api(teacher, 'DELETE', `/homeworks/${id}`);
+  assert.deepEqual((await api(student, 'GET', '/homeworks')).data, []);
+  assert.equal((await open(student, second)).status, 404);
+});
+
+test('진도는 그룹 전체나 학생마다 표시한다', { skip }, async () => {
+  const { teacher, student, parent, groupId, studentCode } = await makeClass('pro');
+  const friend = await signIn('pro-f', 'student', 'signup', '이서연');
+  const outsider = await signIn('pro-x', 'teacher');
+  await api(friend, 'POST', `/invites/${studentCode}/join`);
+  const save = (user, units) => api(user, 'PUT', `/progress/${groupId}/units`, { units });
+  const see = async (user) => (await api(user, 'GET', '/progress')).data[0];
+
+  assert.equal((await save(student, [{ title: '지수' }])).status, 403);
+  assert.equal((await save(outsider, [{ title: '지수' }])).status, 404);
+  assert.equal((await save(teacher, [{ title: ' ' }])).status, 400);
+  await save(teacher, [{ title: '지수' }, { title: '로그' }, { title: '수열' }]);
+  const [a, b, c] = (await see(teacher)).units;
+
+  assert.equal((await api(student, 'PUT', `/progress/units/${a.id}`, { done: true })).status, 403);
+  assert.equal((await api(outsider, 'PUT', `/progress/units/${a.id}`, { done: true })).status, 404);
+  await api(teacher, 'PUT', `/progress/units/${a.id}`, { done: true });
+  const me = (await see(student)).students[0].id;
+  await api(teacher, 'PUT', `/progress/units/${b.id}`, { done: true, studentId: me });
+  assert.deepEqual((await see(teacher)).students.map((s) => s.done.length), [2, 1]);
+  assert.deepEqual((await see(parent)).students.map((s) => s.name), ['김민수']);
+  await api(teacher, 'PUT', `/progress/units/${a.id}`, { done: false, studentId: me });
+
+  // 순서와 이름을 바꿔도 완료 표시는 남고, 뺀 단원은 사라진다
+  await save(teacher, [{ id: b.id, title: '로그함수' }, { id: a.id, title: '지수' }, { title: '극한' }]);
+  const after = await see(student);
+  assert.deepEqual(after.units.map((u) => u.title), ['로그함수', '지수', '극한']);
+  assert.deepEqual(after.students[0].done, [b.id]);
+  assert.equal(after.units.some((u) => u.id === c.id), false);
+});
+
+test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간다', { skip }, async () => {
+  const { teacher, student, parent, groupId, studentCode } = await makeClass('fb');
+  const outsider = await signIn('fb-x', 'teacher');
+  const friend = await signIn('fb-f', 'student', 'signup', '이서연');
+  const friendParent = await signIn('fb-fp', 'parent', 'signup', '이부모');
+  await api(friend, 'POST', `/invites/${studentCode}/join`);
+  const [group] = (await api(teacher, 'GET', '/groups')).data;
+  await api(friendParent, 'POST', `/invites/${group.students[1].parentCode.code}/join`);
+  const studentId = group.students[0].id;
+  const target = { groupId, studentId };
+
+  // 요청
+  assert.equal((await api(student, 'POST', '/feedbacks/requests', target)).status, 403);
+  assert.equal((await api(friendParent, 'POST', '/feedbacks/requests', target)).status, 404);
+  assert.equal((await api(parent, 'POST', '/feedbacks/requests', target)).status, 201);
+  assert.equal((await api(parent, 'POST', '/feedbacks/requests', target)).status, 409);
+  assert.equal((await noticesOf(teacher))[0], '김현정 학부모가 피드백을 요청했어요');
+  assert.equal((await api(teacher, 'GET', '/me')).data.unread, true);
+  const [latest] = (await api(teacher, 'GET', '/notifications')).data;
+  await api(teacher, 'POST', '/notifications/read', { lastId: latest.id });
+  assert.equal((await api(teacher, 'GET', '/me')).data.unread, false);
+
+  // 답
+  const feedback = { ...target, title: '단원 시작', body: '주기를 잘 이해했어요.' };
+  assert.equal((await api(outsider, 'POST', '/feedbacks', feedback)).status, 404);
+  assert.equal((await api(parent, 'POST', '/feedbacks', feedback)).status, 403);
+  const { id } = (await api(teacher, 'POST', '/feedbacks', feedback)).data;
+  const seen = (await api(parent, 'GET', '/feedbacks')).data;
+  assert.equal(seen.feedbacks[0].body, '주기를 잘 이해했어요.');
+  assert.equal(seen.children[0].requested, false);
+  assert.equal((await noticesOf(parent))[0], '새 피드백이 도착했어요');
+
+  // 학생과 다른 학부모에게는 내용도 알림도 가지 않는다
+  assert.equal((await api(student, 'GET', '/feedbacks')).status, 403);
+  assert.equal((await noticesOf(student)).some((title) => title.includes('피드백')), false);
+  assert.deepEqual((await api(friendParent, 'GET', '/feedbacks')).data.feedbacks, []);
+
+  assert.equal((await api(outsider, 'PUT', `/feedbacks/${id}`, feedback)).status, 404);
+  await api(teacher, 'PUT', `/feedbacks/${id}`, { ...feedback, title: '고친 제목' });
+  assert.equal((await api(parent, 'GET', '/feedbacks')).data.feedbacks[0].title, '고친 제목');
+  await api(teacher, 'DELETE', `/feedbacks/${id}`);
+  assert.deepEqual((await api(parent, 'GET', '/feedbacks')).data.feedbacks, []);
+});
+
+test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
+  // 마감이 지난 예전 과제로 알림이 한꺼번에 오지 않는지도 본다
+  const before = await db.query('SELECT count(*) FROM files');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; DROP TABLE profile_photos;');
+  await db.query("UPDATE homeworks SET due_at = now() - interval '1 day'");
+  await updateDb(db);
+  await updateDb(db); // 두 번 실행해도 괜찮다
+  const { rows } = await db.query(`SELECT is_nullable FROM information_schema.columns WHERE table_name = 'files' AND column_name IN ('content', 'storage_path')`);
+  assert.deepEqual(rows.map((r) => r.is_nullable), ['YES', 'YES']);
+  assert.deepEqual((await db.query('SELECT count(*) FROM files')).rows, before.rows);
+  assert.equal((await db.query('SELECT 1 FROM homeworks WHERE late_told_at IS NULL')).rowCount, 0);
+  const safe = await db.query("SELECT relrowsecurity AS on FROM pg_class WHERE relname = 'profile_photos'");
+  assert.deepEqual(safe.rows, [{ on: true }]);
+});
+
 async function connectCalendar(user, code) {
   const start = await fetch(`${url}/auth/google/calendar`, { redirect: 'manual', headers: { cookie: user.cookie } });
   const state = new URL(start.headers.get('location')).searchParams.get('state');
@@ -481,4 +644,125 @@ test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, asy
   assert.equal(teacherStore.get(teacherEvent.id).status, 'cancelled');
   assert.equal((await api(teacher, 'DELETE', '/calendar/connection')).status, 200);
   assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, false);
+});
+
+test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 정한다', { skip }, async () => {
+  const { teacher, student, parent, groupId } = await makeClass('del');
+  await connectCalendar(teacher, 'del-t');
+  await connectCalendar(student, 'del-s');
+  const [a, b] = (await api(teacher, 'POST', '/lessons', lesson(groupId, { weeks: 2 }))).data.ids;
+  const store = fakeCalendars.get('refresh-del-t');
+  const live = () => [...store.values()].filter((event) => event.status !== 'cancelled');
+  const remove = (id) => {
+    const event = live().find((item) => item.extendedProperties.private.tutorlogLessonId === id);
+    store.set(event.id, { id: event.id, status: 'cancelled', etag: `"gone-${id}"` });
+  };
+  const see = async (user, id) => (await api(user, 'GET', `/lessons/${id}`)).data;
+
+  remove(a);
+  remove(b);
+  assert.equal((await api(teacher, 'POST', '/calendar/sync')).data.pulled, 2);
+  assert.equal((await api(teacher, 'POST', '/calendar/sync')).data.pulled, 0); // 두 번 묻지 않는다
+  assert.equal(live().length, 0); // 정하기 전에는 다시 저장하지 않는다
+  assert.deepEqual([(await see(teacher, a)).status, (await see(teacher, a)).recheck, (await see(student, a)).recheck], ['scheduled', true, false]);
+  const asked = (await api(teacher, 'GET', '/notifications')).data.filter((n) => n.recheckId);
+  assert.deepEqual(asked.map((n) => n.recheckId).sort(), [a, b].sort());
+
+  assert.equal((await api(student, 'POST', `/lessons/${a}/keep`)).status, 403);
+  await api(teacher, 'POST', `/lessons/${a}/keep`);
+  assert.deepEqual(live().map((event) => event.extendedProperties.private.tutorlogLessonId), [a]);
+  await api(teacher, 'PUT', `/lessons/${b}/canceled`, { canceled: true });
+  assert.equal(live().length, 1);
+  assert.equal((await see(teacher, b)).recheck, false);
+  assert.equal((await api(teacher, 'GET', '/notifications')).data.some((n) => n.recheckId), false);
+  // 학생 캘린더에는 휴강으로 남고, 바쁜 시간으로 세지 않는다
+  const off = [...fakeCalendars.get('refresh-del-s').values()].find((event) => event.summary.includes('휴강'));
+  assert.equal(off.transparency, 'transparent');
+
+  // Google에서 시간을 옮기면 학생과 학부모에게 알림이 간다
+  const [event] = live();
+  store.set(event.id, { ...event, etag: '"moved"', start: { dateTime: '2090-01-11T19:00:00+09:00' }, end: { dateTime: '2090-01-11T20:30:00+09:00' } });
+  await api(teacher, 'POST', '/calendar/sync');
+  assert.equal((await noticesOf(parent))[0], '수업이 1월 11일 19:00로 바뀌었어요');
+  // 자정을 넘기는 시간은 수업으로 받지 않는다
+  store.set(event.id, { ...event, etag: '"late"', start: { dateTime: '2090-01-11T23:00:00+09:00' }, end: { dateTime: '2090-01-12T01:00:00+09:00' } });
+  await api(teacher, 'POST', '/calendar/sync');
+  assert.equal((await see(teacher, a)).start, '19:00');
+
+  // 연결을 끊었다가 다시 연결하거나 동시에 눌러도 같은 수업이 두 번 생기지 않는다
+  await api(teacher, 'DELETE', '/calendar/connection');
+  await connectCalendar(teacher, 'del-t');
+  assert.equal(live().length, 1);
+  await api(teacher, 'DELETE', `/lessons/${a}`);
+  await api(teacher, 'POST', '/calendar/sync');
+  store.clear();
+  const made = api(teacher, 'POST', '/lessons', lesson(groupId, { date: '2090-02-10' }));
+  await Promise.all([made, ...[1, 2, 3].map(() => api(teacher, 'POST', '/calendar/sync'))]);
+  assert.equal(live().length, 1);
+});
+
+test('가입하면서 캘린더를 연결하면 가입 다음 화면으로 돌아온다', { skip }, async () => {
+  const start = await fetch(`${url}/auth/google?${new URLSearchParams({ mode: 'signup', role: 'student', name: '김하나', calendar: 'on' })}`, { redirect: 'manual' });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const end = await fetch(`${url}/auth/google/callback?state=${state}&code=join-s`, { redirect: 'manual', headers: { cookie: cookieOf(start, 'oauth') } });
+  assert.equal(end.headers.get('location'), '/auth/google/calendar?next=invite');
+  const user = { cookie: cookieOf(end, 'session') };
+  const ask = await fetch(`${url}/auth/google/calendar?next=invite`, { redirect: 'manual', headers: { cookie: user.cookie } });
+  const back = await fetch(`${url}/auth/google/callback?state=${new URL(ask.headers.get('location')).searchParams.get('state')}&code=join-s`, {
+    redirect: 'manual', headers: { cookie: `${user.cookie}; ${cookieOf(ask, 'calendar_oauth')}` },
+  });
+  assert.equal(back.headers.get('location'), '/invite');
+  assert.equal((await api(user, 'GET', '/calendar/status')).data.connected, true);
+});
+
+test('프로필을 보고 이름, 연락처, 사진, 알림을 바꾼다', { skip }, async () => {
+  const { teacher, student, parent, groupId } = await makeClass('pf');
+  await api(teacher, 'POST', '/lessons', lesson(groupId));
+  const see = async (user) => (await api(user, 'GET', '/profile')).data;
+  assert.deepEqual((await see(teacher)).info, [['수업 그룹', '1개'], ['학생', '1명'], ['이번 달 수업', '0회']]);
+  assert.deepEqual((await see(student)).info, [['수업 그룹', '고2 수학'], ['선생님', '한지우'], ['연결된 학부모', '김현정']]);
+  assert.deepEqual((await see(parent)).info, [['자녀', '김민수'], ['수업 그룹', '고2 수학'], ['선생님', '한지우']]);
+  assert.equal('feedback' in (await see(student)).notify, false);
+
+  assert.equal((await api(null, 'GET', '/profile')).status, 401);
+  for (const wrong of [{ name: ' ' }, { name: '김', phone: '<b>' }]) assert.equal((await api(parent, 'PUT', '/profile', wrong)).status, 400);
+  await api(parent, 'PUT', '/profile', { name: '김정현', phone: '010-0000-9012', role: 'teacher' });
+  const changed = await see(parent);
+  assert.deepEqual([changed.name, changed.phone, changed.role], ['김정현', '010-0000-9012', 'parent']);
+
+  const photo = (user, body) => fetch(`${url}/api/profile/photo`, { method: 'PUT', headers: { cookie: user.cookie, 'content-type': 'application/octet-stream' }, body });
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+  assert.equal((await photo(parent, '<script>')).status, 400);
+  const big = await photo(parent, Buffer.alloc(5 * 1024 * 1024 + 1));
+  assert.deepEqual([big.status, (await big.json()).error], [413, '파일은 하나에 5MB까지 올릴 수 있어요.']);
+  const { photoUrl } = await (await photo(parent, png)).json();
+  const mine = await fetch(`${url}${photoUrl}`, { headers: { cookie: parent.cookie } });
+  assert.deepEqual([mine.headers.get('content-type'), Buffer.from(await mine.arrayBuffer())], ['image/png', png]);
+  assert.equal((await api(student, 'GET', '/profile/photo')).status, 404);
+  await api(parent, 'DELETE', '/profile/photo');
+  assert.equal((await see(parent)).photoUrl, null);
+
+  // 과제 알림을 끄면 과제 알림만 오지 않는다
+  await api(parent, 'PUT', '/profile/notify', { homework: false });
+  await api(teacher, 'POST', '/homeworks', { groupId, title: '과제', date: '2090-01-14', time: '17:00' });
+  assert.equal((await noticesOf(parent)).includes('새 과제가 올라왔어요'), false);
+  assert.equal((await noticesOf(student))[0], '새 과제가 올라왔어요');
+});
+
+test('마감이 지나면 교사에게 과제마다 한 번 알린다', { skip }, async () => {
+  const { teacher, groupId } = await makeClass('late');
+  const homework = { groupId, title: '12문제', date: '2090-01-14', time: '17:00' };
+  const { id } = (await api(teacher, 'POST', '/homeworks', homework)).data;
+  const count = async () => {
+    await api(teacher, 'GET', '/me');
+    return (await noticesOf(teacher)).filter((title) => title === '마감이 지났는데 학생 1명이 과제를 안 냈어요').length;
+  };
+  const pass = () => db.query("UPDATE homeworks SET due_at = now() - interval '1 minute' WHERE id = $1", [id]);
+  assert.equal(await count(), 0);
+  await pass();
+  assert.deepEqual([await count(), await count()], [1, 1]);
+  // 마감을 미루면 새 마감이 지났을 때 다시 알린다
+  await api(teacher, 'PUT', `/homeworks/${id}`, homework);
+  await pass();
+  assert.equal(await count(), 2);
 });
