@@ -26,8 +26,8 @@ export function createApp({ db, google, calendarClient = null, cipher = null, ba
   const calendarSync = createCalendarSync({ db, google, calendarClient, cipher });
 
   app.use(loadUser(db));
-  app.use(authRoutes({ db, google, baseUrl }));
   app.use(calendarRoutes({ db, google, calendarClient, cipher, baseUrl, calendarSync }));
+  app.use(authRoutes({ db, google, baseUrl }));
   app.use('/api/groups', groupRoutes({ db }));
   app.use('/api/invites', inviteRoutes({ db }));
   app.use('/api/lessons', lessonRoutes({ db, calendarSync }));

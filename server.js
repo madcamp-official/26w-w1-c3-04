@@ -5,7 +5,7 @@ import { createDb } from './src/db.js';
 import { createCalendarClient, createGoogle } from './src/google.js';
 
 const port = process.env.PORT || 3000;
-const baseUrl = (process.env.BASE_URL || `http://localhost:${port}`).replace(/\/$/, '');
+const baseUrl = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`).replace(/\/$/, '');
 
 const google = createGoogle({
   clientId: process.env.GOOGLE_CLIENT_ID,
@@ -14,8 +14,12 @@ const google = createGoogle({
 });
 if (!google) console.log('Google 로그인 키가 없어서 로그인은 아직 안 돼요. docs/setup.md를 보세요.');
 
-const cipher = createCipher(process.env.TOKEN_ENCRYPTION_KEY);
-if (!cipher) console.log('TOKEN_ENCRYPTION_KEY가 없어서 Google 캘린더 동기화는 아직 안 돼요. docs/setup.md를 보세요.');
+const tokenSecret = process.env.TOKEN_ENCRYPTION_KEY
+  || (process.env.GOOGLE_CLIENT_SECRET ? `tutorlog-calendar:${process.env.GOOGLE_CLIENT_SECRET}` : null);
+const cipher = createCipher(tokenSecret);
+if (!process.env.TOKEN_ENCRYPTION_KEY && cipher) {
+  console.log('TOKEN_ENCRYPTION_KEY가 없어 GOOGLE_CLIENT_SECRET 기반 키로 Google 캘린더 토큰을 암호화해요.');
+}
 
 const calendarClient = createCalendarClient({ google });
 const app = createApp({ db: createDb(), google, calendarClient, cipher, baseUrl });

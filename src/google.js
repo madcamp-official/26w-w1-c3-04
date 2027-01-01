@@ -15,9 +15,9 @@ export class GoogleApiError extends Error {
 
 export function createGoogle({ clientId, clientSecret, baseUrl }) {
   if (!clientId || !clientSecret) return null;
+  // 기존 로그인에 이미 등록된 리디렉션 URI를 그대로 써서 Render 등 배포 환경에서도 추가 URI 없이 동작한다.
   const redirectUri = `${baseUrl}/auth/google/callback`;
-  const calendarRedirectUri = `${baseUrl}/auth/google/calendar/callback`;
-  const newClient = (uri = redirectUri) => new OAuth2Client({ clientId, clientSecret, redirectUri: uri });
+  const newClient = () => new OAuth2Client({ clientId, clientSecret, redirectUri });
 
   return {
     getLoginUrl({ state, nonce }) {
@@ -39,7 +39,7 @@ export function createGoogle({ clientId, clientSecret, baseUrl }) {
     },
 
     getCalendarAuthUrl({ state, loginHint }) {
-      return newClient(calendarRedirectUri).generateAuthUrl({
+      return newClient().generateAuthUrl({
         scope: CALENDAR_SCOPES,
         access_type: 'offline',
         prompt: 'consent select_account',
@@ -50,7 +50,7 @@ export function createGoogle({ clientId, clientSecret, baseUrl }) {
     },
 
     async exchangeCalendarCode({ code }) {
-      const client = newClient(calendarRedirectUri);
+      const client = newClient();
       const { tokens } = await client.getToken(code);
       return {
         refreshToken: tokens.refresh_token ?? null,
@@ -59,7 +59,7 @@ export function createGoogle({ clientId, clientSecret, baseUrl }) {
     },
 
     async getAccessToken(refreshToken) {
-      const client = newClient(calendarRedirectUri);
+      const client = newClient();
       client.setCredentials({ refresh_token: refreshToken });
       try {
         const result = await client.getAccessToken();
@@ -77,7 +77,7 @@ export function createGoogle({ clientId, clientSecret, baseUrl }) {
     async revokeToken(token) {
       if (!token) return;
       try {
-        await newClient(calendarRedirectUri).revokeToken(token);
+        await newClient().revokeToken(token);
       } catch {
         // 이미 취소된 토큰은 무시한다.
       }

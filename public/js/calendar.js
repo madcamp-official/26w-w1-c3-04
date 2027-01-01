@@ -150,6 +150,33 @@ function drawMonth(from, to, lessons, googleEvents) {
   box.replaceChildren(...DAYS.map((name) => h('div', { class: 'month-head sub' }, name)), ...cells);
 }
 
+function renderHeaderActions() {
+  const actions = document.querySelector('#actions');
+  if (!actions) return;
+  const primary = teacher
+    ? h('a', { class: 'button white', href: '/lesson-new' }, '+ 수업 등록')
+    : h('a', { class: 'button white', href: '/request' }, '일정 변경 요청');
+
+  let gcalAction = null;
+  if (syncState?.connected && syncState?.status === 'connected') {
+    gcalAction = h('button', {
+      type: 'button',
+      class: 'button gray',
+      onclick: (event) => run(event.currentTarget, async () => {
+        const result = await api('POST', '/calendar/sync');
+        syncState.lastSyncedAt = result.lastSyncedAt;
+        renderSyncPanel();
+        renderHeaderActions();
+        await draw();
+        showNotice(`동기화를 마쳤어요. (가져옴 ${result.pulled}건 · 내보냄 ${result.pushed}건)`, true);
+      }),
+    }, 'Google 동기화');
+  } else {
+    gcalAction = h('a', { class: 'button gray', href: '/auth/google/calendar' }, 'Google 캘린더 연결');
+  }
+  actions.replaceChildren(gcalAction, primary);
+}
+
 function renderSyncPanel() {
   if (!syncBox || !syncState) return;
   syncBox.hidden = false;
@@ -158,9 +185,11 @@ function renderSyncPanel() {
     syncBox.replaceChildren(
       h('div', { class: 'row wrap' },
         h('div', { class: 'grow' },
-          h('strong', {}, 'Google 캘린더 동기화'),
-          h('p', { class: 'sub' }, '.env에 Google 키와 TOKEN_ENCRYPTION_KEY를 설정하면 양방향 동기화를 사용할 수 있어요.')),
-        h('span', { class: 'badge' }, '설정 필요')),
+          h('div', { class: 'row wrap' },
+            h('strong', {}, 'Google 캘린더 동기화'),
+            h('span', { class: 'badge warn' }, '환경 변수 필요')),
+          h('p', { class: 'sub' }, '서버에 GOOGLE_CLIENT_ID와 GOOGLE_CLIENT_SECRET을 설정하면 양방향 동기화를 사용할 수 있어요.')),
+        h('a', { class: 'button', href: '/auth/google/calendar' }, 'Google 캘린더 연결')),
     );
     return;
   }
@@ -207,6 +236,7 @@ function renderSyncPanel() {
         await api('DELETE', '/calendar/connection');
         syncState = await api('GET', '/calendar/status');
         renderSyncPanel();
+        renderHeaderActions();
         renderLegend();
         await draw();
         showNotice('Google 캘린더 연결을 해제했어요.', true);
@@ -305,14 +335,16 @@ go('#today', today);
 run(null, async () => {
   const me = await startPage('캘린더');
   teacher = me.role === 'teacher';
-  document.querySelector('#actions').append(teacher
-    ? h('a', { class: 'button white', href: '/lesson-new' }, '+ 수업 등록')
-    : h('a', { class: 'button white', href: '/request' }, '일정 변경 요청'));
+  renderHeaderActions();
 
-  const [groups, status] = await Promise.all([api('GET', '/groups'), api('GET', '/calendar/status')]);
+  const [groups, status] = await Promise.all([
+    api('GET', '/groups'),
+    api('GET', '/calendar/status').catch(() => ({ configured: true, connected: false, status: 'disconnected' })),
+  ]);
   myGroups = groups;
   syncState = status;
   renderSyncPanel();
+  renderHeaderActions();
   renderLegend();
 
   await draw();

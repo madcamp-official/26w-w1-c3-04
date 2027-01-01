@@ -507,13 +507,13 @@ export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, ca
   router.get('/auth/google/calendar', (req, res) => {
     if (!req.user) return res.redirect('/login');
     if (!calendarSync.isConfigured()) return res.redirect('/calendar?calendar_error=not_ready');
-    const state = randomText();
+    const state = `cal_${randomText()}`;
     res.cookie('calendar_oauth', JSON.stringify({ state, userId: req.user.id }), { ...cookie, maxAge: 10 * 60 * 1000 });
     res.redirect(google.getCalendarAuthUrl({ state, loginHint: req.user.email }));
   });
 
-  // 2. Google Calendar 권한 동의 후 돌아오는 주소
-  router.get('/auth/google/calendar/callback', async (req, res) => {
+  // 2. Google Calendar 권한 동의 후 돌아오는 처리 (기존 /auth/google/callback 을 공유)
+  const handleCalendarCallback = async (req, res) => {
     if (!req.user) return res.redirect('/login');
     let saved = {};
     try { saved = JSON.parse(readCookie(req, 'calendar_oauth')) ?? {}; } catch { /* 무시 */ }
@@ -549,7 +549,13 @@ export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, ca
       console.error('Google 캘린더 연결 실패:', error.message);
       res.redirect('/calendar?calendar_error=oauth');
     }
+  };
+
+  router.get('/auth/google/callback', (req, res, next) => {
+    if (!String(req.query.state ?? '').startsWith('cal_')) return next();
+    return handleCalendarCallback(req, res);
   });
+  router.get('/auth/google/calendar/callback', handleCalendarCallback);
 
   // 연결 상태 및 선택 가능한 캘린더 목록
   router.get('/api/calendar/status', anyone, async (req, res) => {

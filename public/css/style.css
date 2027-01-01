@@ -326,6 +326,7 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .lesson.google-event { border: 2px dashed #0284c7; background: #f0f9ff; color: #0c4a6e; }
 
 .google-sync-card { gap: 12px; padding: 18px 22px; }
+#home-google-sync .button { margin-top: 0; }
 .sync-options { gap: 12px 20px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
 .sync-check { min-height: 36px; gap: 8px; }
 .sync-check input { width: 18px; height: 18px; }

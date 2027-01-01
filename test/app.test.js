@@ -124,7 +124,8 @@ test('화면이 열리고 없는 주소는 404로 답한다', async () => {
   assert.deepEqual(await (await fetch(`${url}/api/health`)).json(), { ok: true });
   assert.match(await (await fetch(url)).text(), /<h1>회원가입<\/h1>/);
   assert.match(await (await fetch(`${url}/login`)).text(), /<h1>로그인<\/h1>/);
-  assert.match(await (await fetch(`${url}/calendar`)).text(), /id="google-sync"/);
+  assert.match(await (await fetch(`${url}/calendar`)).text(), /href="\/auth\/google\/calendar"/);
+  assert.match(await (await fetch(`${url}/home`)).text(), /id="home-google-sync"/);
   assert.equal((await api(null, 'GET', '/calendar/status')).status, 401);
   assert.equal((await api(null, 'POST', '/calendar/sync')).status, 401);
   assert.equal((await fetch(`${url}/auth/google/calendar`, { redirect: 'manual' })).headers.get('location'), '/login');
@@ -427,7 +428,7 @@ test('일정 변경을 요청하고 승인하거나 거절한다', { skip }, asy
 async function connectCalendar(user, code) {
   const start = await fetch(`${url}/auth/google/calendar`, { redirect: 'manual', headers: { cookie: user.cookie } });
   const state = new URL(start.headers.get('location')).searchParams.get('state');
-  const end = await fetch(`${url}/auth/google/calendar/callback?state=${state}&code=${code}`, {
+  const end = await fetch(`${url}/auth/google/callback?state=${state}&code=${code}`, {
     redirect: 'manual',
     headers: { cookie: `${user.cookie}; ${cookieOf(start, 'calendar_oauth')}` },
   });
