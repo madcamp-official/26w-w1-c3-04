@@ -592,7 +592,7 @@ test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간�
 test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
   // 마감이 지난 예전 과제로 알림이 한꺼번에 오지 않는지도 본다
   const before = await db.query('SELECT count(*) FROM files');
-  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; ALTER TABLE google_calendars DROP COLUMN calendar_selected; DROP TABLE profile_photos; DROP TABLE change_answers; ALTER TABLE class_groups DROP COLUMN school_level;');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; ALTER TABLE google_calendars DROP COLUMN calendar_selected; DROP TABLE profile_photos; DROP TABLE change_answers; ALTER TABLE class_groups DROP COLUMN school_level; ALTER TABLE users DROP COLUMN middle_school, DROP COLUMN high_school;');
   await db.query("UPDATE homeworks SET due_at = now() - interval '1 day'");
   await updateDb(db);
   await updateDb(db); // 두 번 실행해도 괜찮다
@@ -761,6 +761,14 @@ test('프로필을 보고 이름, 연락처, 사진, 알림을 바꾼다', { ski
   assert.deepEqual((await see(student)).info, [['수업 그룹', '고2 수학'], ['선생님', '한지우'], ['연결된 학부모', '김현정']]);
   assert.deepEqual((await see(parent)).info, [['자녀', '김민수'], ['수업 그룹', '고2 수학'], ['선생님', '한지우']]);
   assert.equal('feedback' in (await see(student)).notify, false);
+
+  // 교사가 출신 학교를 적으면 학생과 학부모에게도 보인다. 다른 역할이 보낸 학교는 저장하지 않는다
+  await api(teacher, 'PUT', '/profile', { name: '한지우', middleSchool: ' ', highSchool: '하늘빛고등학교' });
+  assert.deepEqual([(await see(teacher)).middleSchool, (await see(teacher)).highSchool], [null, '하늘빛고등학교']);
+  for (const user of [student, parent]) assert.deepEqual((await see(user)).info.find(([label]) => label === '선생님'), ['선생님', '한지우', '하늘빛고등학교 졸업']);
+  await api(student, 'PUT', '/profile', { name: '김민수', highSchool: '몰래고등학교' });
+  assert.equal('highSchool' in (await see(student)), false);
+  assert.equal((await db.query("SELECT 1 FROM users WHERE high_school = '몰래고등학교'")).rowCount, 0);
 
   assert.equal((await api(null, 'GET', '/profile')).status, 401);
   for (const wrong of [{ name: ' ' }, { name: '김', phone: '<b>' }]) assert.equal((await api(parent, 'PUT', '/profile', wrong)).status, 400);

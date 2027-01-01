@@ -8,8 +8,8 @@
 | GET | /auth/google/calendar | Google 캘린더 연결 시작 | 주소 뒤에 `next`(home, invite, 선택) | Google 화면으로 이동 | 로그인 |
 | GET | /api/me | 내 정보 | 없음 | `{ name, role, email, photoUrl, unread }` (`unread`는 새 알림이 있는지) | 로그인 |
 | POST | /api/logout | 로그아웃 | 없음 | `{ ok }` | 필요 없음 |
-| GET | /api/profile | 프로필과 역할별 정보 | 없음 | `{ name, role, email, phone, photoUrl, joinedDate, notify, info }` | 로그인 |
-| PUT | /api/profile | 이름과 연락처 바꾸기 | `{ name, phone }` | `{ ok }` | 로그인 |
+| GET | /api/profile | 프로필과 역할별 정보 | 없음 | `{ name, role, email, phone, photoUrl, joinedDate, notify, info }`. 교사는 `middleSchool, highSchool`도 줌 | 로그인 |
+| PUT | /api/profile | 이름과 연락처 바꾸기. 출신 학교는 교사만, 비워도 됨 | `{ name, phone, middleSchool, highSchool }` | `{ ok }` | 로그인 |
 | PUT | /api/profile/notify | 알림 켜고 끄기. 보낸 것만 바뀜 | `{ schedule, homework, feedback }` (true, false) | `{ ok }` | 로그인 |
 | GET | /api/profile/photo | 내가 올린 사진 | 없음 | 사진 | 로그인 |
 | PUT | /api/profile/photo | 사진 바꾸기 (JPG, PNG, 5MB까지) | 본문은 파일 | `{ photoUrl }` | 로그인 |

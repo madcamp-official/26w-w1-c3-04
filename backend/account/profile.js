@@ -15,7 +15,16 @@ function photoType(body) {
   return null;
 }
 
-// 역할마다 다르게 보여 주는 정보 세 가지
+// 선생님 이름 아래에 보여 줄 출신 학교. 선생님이 적지 않았으면 비어 있다.
+function schoolNote(teachers) {
+  const notes = teachers.map(({ name, middle, high }) => {
+    const schools = [middle, high].filter(Boolean).join(', ');
+    return schools && `${teachers.length > 1 ? `${name}: ` : ''}${schools} 졸업`;
+  });
+  return notes.filter(Boolean).join(' / ');
+}
+
+// 역할마다 다르게 보여 주는 정보 세 가지. [제목, 내용, 작은 글씨(있을 때만)]
 async function findInfo(db, { id, role }) {
   const mine = `class_groups g WHERE ${CAN_SEE}`;
   const sql = role === 'teacher'
@@ -25,15 +34,18 @@ async function findInfo(db, { id, role }) {
          (SELECT count(*) FROM lessons l JOIN class_groups g ON g.id = l.group_id WHERE ${CAN_SEE} AND l.status <> 'canceled'
             AND date_trunc('month', l.starts_at AT TIME ZONE 'Asia/Seoul') = date_trunc('month', now() AT TIME ZONE 'Asia/Seoul')) || '회' AS c`
     : `SELECT (SELECT string_agg(g.name, ', ' ORDER BY g.id) FROM ${mine}) AS groups,
-         (SELECT string_agg(DISTINCT t.name, ', ') FROM class_groups g JOIN users t ON t.id = g.teacher_id WHERE ${CAN_SEE}) AS teachers,
+         (SELECT coalesce(json_agg(json_build_object('name', t.name, 'middle', t.middle_school, 'high', t.high_school) ORDER BY t.id), '[]')
+            FROM users t WHERE t.id IN (SELECT g.teacher_id FROM ${mine})) AS teachers,
          (SELECT string_agg(u.name, ', ' ORDER BY u.id) FROM parent_children pc
             JOIN users u ON u.id = CASE WHEN pc.parent_id = $1 THEN pc.student_id ELSE pc.parent_id END
             WHERE $1 IN (pc.parent_id, pc.student_id)) AS family`;
   const { rows: [row] } = await db.query(sql, [id]);
   const none = '아직 없어요';
   if (role === 'teacher') return [['수업 그룹', row.a], ['학생', row.b], ['이번 달 수업', row.c]];
-  if (role === 'student') return [['수업 그룹', row.groups ?? none], ['선생님', row.teachers ?? none], ['연결된 학부모', row.family ?? none]];
-  return [['자녀', row.family ?? none], ['수업 그룹', row.groups ?? none], ['선생님', row.teachers ?? none]];
+  const note = schoolNote(row.teachers);
+  const teachers = ['선생님', row.teachers.map((t) => t.name).join(', ') || none, ...(note ? [note] : [])];
+  if (role === 'student') return [['수업 그룹', row.groups ?? none], teachers, ['연결된 학부모', row.family ?? none]];
+  return [['자녀', row.family ?? none], ['수업 그룹', row.groups ?? none], teachers];
 }
 
 export function profileRoutes({ db }) {
@@ -42,13 +54,15 @@ export function profileRoutes({ db }) {
 
   router.get('/', async (req, res) => {
     const { rows: [user] } = await db.query(
-      `SELECT name, role, email, phone, photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
+      `SELECT name, role, email, phone, middle_school AS "middleSchool", high_school AS "highSchool", photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
               json_build_object('schedule', notify_schedule, 'homework', notify_homework, 'feedback', notify_feedback) AS notify
        FROM users WHERE id = $1`,
       [req.user.id],
     );
     // 학생에게는 피드백이 있다는 것도 알리지 않는다.
     if (user.role === 'student') delete user.notify.feedback;
+    // 출신 학교는 교사에게만 있는 칸이다.
+    if (user.role !== 'teacher') { delete user.middleSchool; delete user.highSchool; }
     res.json({ ...user, info: await findInfo(db, req.user) });
   });
 
@@ -56,7 +70,12 @@ export function profileRoutes({ db }) {
     const name = text(req.body?.name, '이름', 30);
     const phone = optionalText(req.body.phone, '연락처', 20);
     if (phone && !/^\+?[\d -]{8,20}$/.test(phone)) throw new UserError(400, '연락처는 숫자와 - 로 써 주세요.');
-    await db.query('UPDATE users SET name = $2, phone = $3 WHERE id = $1', [req.user.id, name, phone]);
+    const isTeacher = req.user.role === 'teacher';
+    const middleSchool = isTeacher ? optionalText(req.body.middleSchool, '출신 중학교', 40) : null;
+    const highSchool = isTeacher ? optionalText(req.body.highSchool, '출신 고등학교', 40) : null;
+    await db.query('UPDATE users SET name = $2, phone = $3, middle_school = $4, high_school = $5 WHERE id = $1', [
+      req.user.id, name, phone, middleSchool, highSchool,
+    ]);
     res.json({ ok: true });
   });
 

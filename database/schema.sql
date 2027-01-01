@@ -12,6 +12,8 @@ CREATE TABLE users (
   name            varchar(30) NOT NULL,
   role            text NOT NULL CHECK (role IN ('teacher','student','parent')),
   phone           varchar(20),
+  middle_school   varchar(40),                     -- 교사의 출신 학교 (선택)
+  high_school     varchar(40),
   photo_url       text,
   notify_schedule boolean NOT NULL DEFAULT true,   -- 프로필의 알림 설정
   notify_homework boolean NOT NULL DEFAULT true,
