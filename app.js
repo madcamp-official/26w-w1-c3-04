@@ -2,6 +2,7 @@
 import express from 'express';
 import path from 'node:path';
 import { authRoutes, loadUser } from './src/auth.js';
+import { calendarRoutes, createCalendarSync } from './src/calendar.js';
 import { UserError } from './src/errors.js';
 import { feedbackRoutes } from './src/feedbacks.js';
 import { fileRoutes } from './src/files.js';
@@ -9,13 +10,14 @@ import { groupRoutes } from './src/groups.js';
 import { homeworkRoutes } from './src/homeworks.js';
 import { inviteRoutes } from './src/invites.js';
 import { lessonRoutes } from './src/lessons.js';
-import { notificationRoutes } from './src/notifications.js';
+import { notificationRoutes, tellLateHomeworks } from './src/notifications.js';
+import { profileRoutes } from './src/profile.js';
 import { progressRoutes } from './src/progress.js';
 import { requestRoutes } from './src/requests.js';
 
 const publicDir = path.join(import.meta.dirname, 'public');
 
-export function createApp({ db, google, baseUrl }) {
+export function createApp({ db, google, calendarClient = null, cipher = null, baseUrl }) {
   const app = express();
   app.use(express.json());
 
@@ -27,16 +29,21 @@ export function createApp({ db, google, baseUrl }) {
     res.json({ ok: true });
   });
 
+  const calendarSync = createCalendarSync({ db, google, calendarClient, cipher });
+
   app.use(loadUser(db));
+  app.use(calendarRoutes({ db, google, calendarClient, cipher, baseUrl, calendarSync }));
+  app.use('/api/me', tellLateHomeworks(db));
   app.use(authRoutes({ db, google, baseUrl }));
   app.use('/api/groups', groupRoutes({ db }));
   app.use('/api/invites', inviteRoutes({ db }));
-  app.use('/api/lessons', lessonRoutes({ db }));
-  app.use('/api/requests', requestRoutes({ db }));
+  app.use('/api/lessons', lessonRoutes({ db, calendarSync }));
+  app.use('/api/requests', requestRoutes({ db, calendarSync }));
   app.use('/api/homeworks', homeworkRoutes({ db }));
   app.use('/api/files', fileRoutes({ db }));
   app.use('/api/progress', progressRoutes({ db }));
   app.use('/api/feedbacks', feedbackRoutes({ db }));
+  app.use('/api/profile', profileRoutes({ db }));
   app.use('/api/notifications', notificationRoutes({ db }));
 
   // 위에서 처리하지 못한 주소
@@ -50,9 +57,9 @@ export function createApp({ db, google, baseUrl }) {
   // 오류가 나면 여기로 온다. 4로 시작하는 번호는 요청이 잘못된 것, 500은 서버 문제다.
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
-    const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+    const status = error instanceof UserError || (error.status >= 400 && error.status < 500) ? error.status : 500;
     if (status === 500) console.error(error);
-    const message = status === 413 ? '파일은 하나에 10MB까지 올릴 수 있어요.' : error instanceof UserError ? error.message : status === 500 ? '잠시 문제가 생겼어요. 다시 시도해 주세요.' : '요청이 올바르지 않아요.';
+    const message = status === 413 ? `파일은 하나에 ${error.limit === 5 * 1024 * 1024 ? 5 : 10}MB까지 올릴 수 있어요.` : error instanceof UserError ? error.message : status === 500 ? '잠시 문제가 생겼어요. 다시 시도해 주세요.' : '요청이 올바르지 않아요.';
     res.status(status).json({ error: message, ...(error instanceof UserError && error.extra) });
   });
   return app;

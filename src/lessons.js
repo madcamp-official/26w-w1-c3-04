@@ -3,11 +3,10 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { requireRole } from './auth.js';
 import { UserError } from './errors.js';
-import { parentIds, studentIds } from './family.js';
 import { koreaTime, optionalText, readDate, readId, readPeriod, readPlace } from './input.js';
-import { notify } from './notifications.js';
 import {
-  checkConflict, findBusy, findGroup, findLesson, findOrAddPlace, findPeople, listLessons, lockTeacher, overlaps, shortDate,
+  checkConflict, closeRequests, findBusy, findGroup, findLesson, findOrAddPlace, findPeople, keepLesson, listLessons, lockTeacher,
+  overlaps, shortDate, tellFamilies,
 } from './schedule.js';
 
 const MINUTE = 60 * 1000;
@@ -18,25 +17,9 @@ const CLOSE = '22:00';
 
 const lessonId = (req) => readId(req.params.id, '수업을 찾을 수 없어요.');
 
-// 선생님이 일정을 직접 바꾸면 기다리던 변경 요청은 끝난 것으로 한다.
-async function closeRequests(tx, id, reason) {
-  await tx.query(
-    `UPDATE change_requests SET status = 'rejected', reject_reason = $2, decided_at = now()
-     WHERE lesson_id = $1 AND status = 'pending'`,
-    [id, reason],
-  );
-}
-
-// 그룹의 학생과 학부모 모두에게 일정 알림을 보낸다.
-async function tellFamilies(tx, lesson, title) {
-  await notify(tx, [...await studentIds(tx, lesson.groupId), ...await parentIds(tx, lesson.groupId)], {
-    type: 'schedule', title, body: `${lesson.name} ${shortDate(lesson.date)} ${lesson.start} 수업`, link: `/lesson?id=${lesson.id}`,
-  });
-}
-
 const toTime = (date) => date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' });
 
-export function lessonRoutes({ db }) {
+export function lessonRoutes({ db, calendarSync = null }) {
   const router = express.Router();
   const teacher = requireRole('teacher');
   const anyone = requireRole('teacher', 'student', 'parent');
@@ -61,7 +44,9 @@ export function lessonRoutes({ db }) {
     const open = koreaTime(date, OPEN);
     const close = koreaTime(date, CLOSE);
     const people = await findPeople(db, group.id);
-    const busy = await findBusy(db, people, open, close, moving?.id);
+    const lessonBusy = await findBusy(db, people, open, close, moving?.id);
+    const externalBusy = calendarSync ? await calendarSync.findExternalBusy(people, open, close, moving) : [];
+    const busy = [...lessonBusy, ...externalBusy];
 
     const slots = [];
     for (let start = open.getTime(); start + minutes * MINUTE <= close.getTime(); start += 30 * MINUTE) {
@@ -123,7 +108,7 @@ export function lessonRoutes({ db }) {
       start: new Date(first.start.getTime() + i * 7 * DAY), end: new Date(first.end.getTime() + i * 7 * DAY),
     }));
 
-    const ids = await db.transaction(async (tx) => {
+    const { groupId, ids } = await db.transaction(async (tx) => {
       await lockTeacher(tx, req.user.id);
       const group = await findGroup(tx, req.user.id, readId(req.body.groupId, '그룹을 골라 주세요.'));
       if (req.body.force !== true) await checkConflict(tx, group.id, periods);
@@ -133,19 +118,24 @@ export function lessonRoutes({ db }) {
          SELECT $1, $2, $3, * FROM unnest($4::timestamptz[], $5::timestamptz[]) RETURNING id`,
         [group.id, placeId, weeks > 1 ? randomUUID() : null, periods.map((p) => p.start), periods.map((p) => p.end)],
       );
-      return rows.map((row) => row.id);
+      return { groupId: group.id, ids: rows.map((row) => row.id) };
     });
+    await calendarSync?.pushLessonsForGroup(groupId, ids);
     res.status(201).json({ ids });
   });
 
-  // 아래 네 가지는 모두 "내 수업을 찾아서 바꾸기"라서 같은 순서로 처리한다.
-  const change = (work) => async (req, res) => {
-    await db.transaction(async (tx) => {
+  // 아래는 모두 "내 수업을 찾아서 바꾸기"라서 같은 순서로 처리한다.
+  const change = (work, afterCommit = null) => async (req, res) => {
+    const result = await db.transaction(async (tx) => {
       await lockTeacher(tx, req.user.id);
-      await work(tx, await findLesson(tx, req.user.id, lessonId(req)), req);
+      const lesson = await findLesson(tx, req.user.id, lessonId(req));
+      return { lesson, extra: await work(tx, lesson, req) };
     });
+    if (afterCommit) await afterCommit(result.lesson, result.extra);
     res.json({ ok: true });
   };
+
+  const syncLesson = (lesson) => calendarSync?.pushLessonsForGroup(lesson.groupId, [lesson.id]);
 
   // 이 수업 하나의 시간과 장소 바꾸기
   router.put('/:id', teacher, change(async (tx, lesson, req) => {
@@ -157,8 +147,9 @@ export function lessonRoutes({ db }) {
       lesson.id, period.start, period.end, await findOrAddPlace(tx, lesson.groupId, place),
     ]);
     await closeRequests(tx, lesson.id, '선생님이 일정을 직접 바꿨어요.');
+    await keepLesson(tx, lesson.id);
     await tellFamilies(tx, lesson, `수업이 ${shortDate(req.body.date)} ${req.body.start}로 바뀌었어요`);
-  }));
+  }, syncLesson));
 
   // 수업 내용(모두 봄)과 비공개 메모(교사만 봄) 저장
   router.put('/:id/notes', teacher, change(async (tx, lesson, req) => {
@@ -174,7 +165,7 @@ export function lessonRoutes({ db }) {
     } else {
       await tx.query('DELETE FROM lesson_private_memos WHERE lesson_id = $1', [lesson.id]);
     }
-  }));
+  }, syncLesson));
 
   // 휴강과 휴강 취소. 휴강한 수업은 캘린더에 "휴강"으로 남는다.
   router.put('/:id/canceled', teacher, change(async (tx, lesson, req) => {
@@ -183,8 +174,12 @@ export function lessonRoutes({ db }) {
     if (canceled) await closeRequests(tx, lesson.id, '휴강한 수업이에요.');
     else if (req.body.force !== true) await checkConflict(tx, lesson.groupId, [readPeriod(lesson)], lesson.id);
     await tx.query('UPDATE lessons SET status = $2, updated_at = now() WHERE id = $1', [lesson.id, canceled ? 'canceled' : 'scheduled']);
+    if (!canceled) await keepLesson(tx, lesson.id);
     await tellFamilies(tx, lesson, canceled ? '수업이 휴강됐어요' : '휴강했던 수업을 다시 해요');
-  }));
+  }, syncLesson));
+
+  // Google 캘린더에서 지운 수업을 그대로 하기로 한다. Google 캘린더에 다시 저장된다.
+  router.post('/:id/keep', teacher, change((tx, lesson) => keepLesson(tx, lesson.id), syncLesson));
 
   // 잘못 등록한 수업 지우기. ?following=1 이면 함께 반복으로 만든 이후 수업도 지운다.
   router.delete('/:id', teacher, change(async (tx, lesson, req) => {
@@ -194,7 +189,12 @@ export function lessonRoutes({ db }) {
       [lesson.id, req.query.following === '1'],
     );
     const ids = rows.map((row) => row.id);
+    const { rows: googleMapped } = await tx.query(
+      'SELECT user_id AS "userId", google_event_id AS "googleEventId" FROM google_events WHERE lesson_id = ANY($1)',
+      [ids],
+    );
     try {
+      await tx.query('DELETE FROM google_events WHERE lesson_id = ANY($1)', [ids]);
       await tx.query('DELETE FROM change_requests WHERE lesson_id = ANY($1)', [ids]);
       await tx.query('DELETE FROM lessons WHERE id = ANY($1)', [ids]);
     } catch (error) {
@@ -202,7 +202,8 @@ export function lessonRoutes({ db }) {
       if (error.code === '23503') throw new UserError(409, '과제나 피드백이 연결된 수업은 지울 수 없어요. 휴강으로 바꿔 주세요.');
       throw error;
     }
-  }));
+    return googleMapped;
+  }, (_, googleMapped) => calendarSync?.deleteMappedEvents(googleMapped)));
 
   return router;
 }

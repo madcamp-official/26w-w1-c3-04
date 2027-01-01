@@ -62,7 +62,7 @@ export function authRoutes({ db, google, baseUrl }) {
 
     const state = randomText();
     const nonce = randomText();
-    res.cookie('oauth', JSON.stringify({ state, nonce, mode, role, name }), { ...cookie, maxAge: 10 * 60 * 1000 });
+    res.cookie('oauth', JSON.stringify({ state, nonce, mode, role, name, calendar: mode === 'signup' && req.query.calendar === 'on' }), { ...cookie, maxAge: 10 * 60 * 1000 });
     res.redirect(google.getLoginUrl({ state, nonce }));
   });
 
@@ -88,6 +88,7 @@ export function authRoutes({ db, google, baseUrl }) {
 
     const find = () => db.query('SELECT id, role FROM users WHERE google_id = $1', [profile.googleId]);
     let user = (await find()).rows[0];
+    const isNew = !user;
 
     if (!user) {
       if (saved.mode !== 'signup') return res.redirect('/?error=not_joined');
@@ -115,7 +116,8 @@ export function authRoutes({ db, google, baseUrl }) {
        WHERE m.user_id = $1 AND m.revoked_at IS NULL AND g.status = 'active' LIMIT 1`,
       [user.id],
     );
-    res.redirect(user.role === 'teacher' || joined.rowCount ? '/home' : '/invite');
+    const next = user.role === 'teacher' || joined.rowCount ? 'home' : 'invite';
+    res.redirect(isNew && saved.calendar ? `/auth/google/calendar?next=${next}` : `/${next}`);
   });
 
   router.get('/api/me', requireRole('teacher', 'student', 'parent'), async (req, res) => {

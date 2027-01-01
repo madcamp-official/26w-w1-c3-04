@@ -4,6 +4,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createApp } from '../app.js';
+import { formatGoogleEventForUi, lessonToGoogleEvent, parseGoogleEventPeriod, subtractInterval } from '../src/calendar.js';
+import { createCipher } from '../src/crypto.js';
 import { createDb } from '../src/db.js';
 import { updateDb } from '../db/update.js';
 
@@ -16,13 +18,66 @@ const skip = testUrl ? false : 'TEST_DATABASE_URL이 없어서 건너뜀';
 let server, url, db;
 
 // 로그인 코드(code)를 그대로 Google 계정 번호로 쓰는 가짜 Google
+const fakeCalendars = new Map(); // refreshToken -> Map<eventId, event>
+let fakeEventSeq = 0;
+
 const google = {
   getLoginUrl: ({ state }) => `https://google.test/?state=${state}`,
   getProfile: async ({ code }) => {
     if (code === 'bad') throw new Error('가짜 오류');
     return { googleId: code, email: `${code}@example.com`, photoUrl: null };
   },
+  getCalendarAuthUrl: ({ state }) => `https://google.test/calendar?state=${state}`,
+  exchangeCalendarCode: async ({ code }) => ({ refreshToken: `refresh-${code}`, accessToken: `access-${code}` }),
+  revokeToken: async () => {},
 };
+
+const calendarClient = {
+  async listCalendars() {
+    return [{ id: 'primary', summary: '기본 캘린더 (기본)', primary: true }];
+  },
+  async createEvent(refreshToken, _calendarId, body) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    fakeCalendars.set(refreshToken, store);
+    const id = `g-evt-${++fakeEventSeq}`;
+    const saved = { id, etag: `"etag-${fakeEventSeq}-1"`, status: 'confirmed', ...body };
+    store.set(id, saved);
+    return saved;
+  },
+  async updateEvent(refreshToken, _calendarId, eventId, body) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    const prev = store.get(eventId) ?? { id: eventId };
+    const saved = { ...prev, ...body, id: eventId, etag: `"etag-${eventId}-${Date.now()}-${++fakeEventSeq}"`, status: 'confirmed' };
+    store.set(eventId, saved);
+    return saved;
+  },
+  async deleteEvent(refreshToken, _calendarId, eventId) {
+    const store = fakeCalendars.get(refreshToken);
+    if (store?.has(eventId)) store.set(eventId, { id: eventId, status: 'cancelled', etag: `"etag-del-${++fakeEventSeq}"` });
+  },
+  async listChanges(refreshToken) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    return { items: [...store.values()], nextSyncToken: `sync-${++fakeEventSeq}` };
+  },
+  async listRangeEvents(refreshToken, _calendarId, { timeMin, timeMax }) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    const min = new Date(timeMin);
+    const max = new Date(timeMax);
+    return [...store.values()].filter((ev) => {
+      if (ev.status === 'cancelled') return false;
+      const start = new Date(ev.start?.dateTime ?? `${ev.start?.date}T00:00:00+09:00`);
+      return start >= min && start < max;
+    });
+  },
+  async queryFreeBusy(refreshToken, { timeMin, timeMax }) {
+    const events = await this.listRangeEvents(refreshToken, 'primary', { timeMin, timeMax });
+    return events
+      .filter((ev) => ev.start?.dateTime && ev.end?.dateTime)
+      .map((ev) => ({ start: ev.start.dateTime, end: ev.end.dateTime }));
+  },
+};
+
+const cipher = createCipher('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
 
 before(async () => {
   if (testUrl) {
@@ -30,7 +85,7 @@ before(async () => {
     await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await db.query(await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8'));
   }
-  server = createApp({ db, google, baseUrl: 'http://localhost' }).listen(0);
+  server = createApp({ db, google, calendarClient, cipher, baseUrl: 'http://localhost' }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   url = `http://localhost:${server.address().port}`;
 });
@@ -70,6 +125,48 @@ test('화면이 열리고 없는 주소는 404로 답한다', async () => {
   assert.deepEqual(await (await fetch(`${url}/api/health`)).json(), { ok: true });
   assert.match(await (await fetch(url)).text(), /<h1>회원가입<\/h1>/);
   assert.match(await (await fetch(`${url}/login`)).text(), /<h1>로그인<\/h1>/);
+  assert.match(await (await fetch(`${url}/calendar`)).text(), /href="\/auth\/google\/calendar"/);
+  assert.match(await (await fetch(`${url}/home`)).text(), /id="home-google-sync"/);
+  assert.equal((await api(null, 'GET', '/calendar/status')).status, 401);
+  assert.equal((await api(null, 'POST', '/calendar/sync')).status, 401);
+  assert.equal((await fetch(`${url}/auth/google/calendar`, { redirect: 'manual' })).headers.get('location'), '/login');
+});
+
+test('토큰 암호화와 Google 캘린더 변환 도우미가 올바르게 동작한다', () => {
+  const c1 = createCipher('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+  const c2 = createCipher('passphrase-key');
+  const encA = c1.encrypt('my-refresh-token');
+  const encB = c1.encrypt('my-refresh-token');
+  assert.notEqual(encA, 'my-refresh-token');
+  assert.notEqual(encA, encB);
+  assert.equal(c1.decrypt(encA), 'my-refresh-token');
+  assert.equal(c2.decrypt(c2.encrypt('hello')), 'hello');
+  assert.throws(() => c1.decrypt(`${encA}tampered`));
+
+  const ev = lessonToGoogleEvent({
+    id: 42, groupName: '고2 수학', subject: '수학', status: 'scheduled',
+    startsAt: '2090-01-10T17:00:00+09:00', endsAt: '2090-01-10T18:30:00+09:00',
+    placeType: 'offline', placeName: '스터디카페', placeGuide: '2층', sharedNote: '미적분',
+  });
+  assert.equal(ev.summary, '[TutorLog] 고2 수학');
+  assert.equal(ev.extendedProperties.private.tutorlogLessonId, '42');
+
+  const period = parseGoogleEventPeriod(ev);
+  assert.equal((period.end - period.start) / 60000, 90);
+  assert.equal(parseGoogleEventPeriod({ start: { date: '2090-01-10' }, end: { date: '2090-01-11' } }), null);
+
+  const uiTimed = formatGoogleEventForUi({
+    id: 'g1', summary: '치과',
+    start: { dateTime: '2090-01-10T14:00:00+09:00' },
+    end: { dateTime: '2090-01-10T15:30:00+09:00' },
+  });
+  assert.deepEqual([uiTimed.date, uiTimed.start, uiTimed.end, uiTimed.allDay], ['2090-01-10', '14:00', '15:30', false]);
+
+  const busy = subtractInterval(
+    [{ userId: 1, start: new Date('2090-01-10T14:00:00+09:00'), end: new Date('2090-01-10T18:00:00+09:00') }],
+    { start: new Date('2090-01-10T15:00:00+09:00'), end: new Date('2090-01-10T16:30:00+09:00') },
+  );
+  assert.equal(busy.length, 2);
 });
 
 test('가입과 로그인', { skip }, async () => {
@@ -478,11 +575,194 @@ test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간�
 });
 
 test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
+  // 마감이 지난 예전 과제로 알림이 한꺼번에 오지 않는지도 본다
   const before = await db.query('SELECT count(*) FROM files');
-  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL;');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; DROP TABLE profile_photos;');
+  await db.query("UPDATE homeworks SET due_at = now() - interval '1 day'");
   await updateDb(db);
   await updateDb(db); // 두 번 실행해도 괜찮다
   const { rows } = await db.query(`SELECT is_nullable FROM information_schema.columns WHERE table_name = 'files' AND column_name IN ('content', 'storage_path')`);
   assert.deepEqual(rows.map((r) => r.is_nullable), ['YES', 'YES']);
   assert.deepEqual((await db.query('SELECT count(*) FROM files')).rows, before.rows);
+  assert.equal((await db.query('SELECT 1 FROM homeworks WHERE late_told_at IS NULL')).rowCount, 0);
+  const safe = await db.query("SELECT relrowsecurity AS on FROM pg_class WHERE relname = 'profile_photos'");
+  assert.deepEqual(safe.rows, [{ on: true }]);
+});
+
+async function connectCalendar(user, code) {
+  const start = await fetch(`${url}/auth/google/calendar`, { redirect: 'manual', headers: { cookie: user.cookie } });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const end = await fetch(`${url}/auth/google/callback?state=${state}&code=${code}`, {
+    redirect: 'manual',
+    headers: { cookie: `${user.cookie}; ${cookieOf(start, 'calendar_oauth')}` },
+  });
+  return end.headers.get('location');
+}
+
+test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, async () => {
+  const { teacher, student, groupId } = await makeClass('gcal');
+  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, false);
+  assert.equal(await connectCalendar(teacher, 'gcal-t'), '/calendar?calendar_synced=ok');
+  assert.equal(await connectCalendar(student, 'gcal-s'), '/calendar?calendar_synced=ok');
+  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, true);
+
+  // 수업 등록 -> 교사와 학생 Google 캘린더에 자동 Push
+  const { ids } = (await api(teacher, 'POST', '/lessons', lesson(groupId))).data;
+  const teacherStore = fakeCalendars.get('refresh-gcal-t');
+  const studentStore = fakeCalendars.get('refresh-gcal-s');
+  assert.equal(teacherStore.size, 1);
+  assert.equal(studentStore.size, 1);
+
+  // 교사의 Google 캘린더에서 수업 시간을 옮긴 뒤 Pull -> TutorLog와 학생 Google 캘린더에 반영
+  const [teacherEvent] = teacherStore.values();
+  teacherStore.set(teacherEvent.id, {
+    ...teacherEvent,
+    etag: '"etag-moved-in-google"',
+    start: { dateTime: '2090-01-10T19:00:00+09:00', timeZone: 'Asia/Seoul' },
+    end: { dateTime: '2090-01-10T20:30:00+09:00', timeZone: 'Asia/Seoul' },
+  });
+  const synced = await api(teacher, 'POST', '/calendar/sync');
+  assert.equal(synced.data.pulled, 1);
+  const movedLesson = (await api(student, 'GET', `/lessons/${ids[0]}`)).data;
+  assert.deepEqual([movedLesson.start, movedLesson.end], ['19:00', '20:30']);
+  const [studentEvent] = studentStore.values();
+  assert.equal(new Date(studentEvent.start.dateTime).getTime(), new Date('2090-01-10T19:00:00+09:00').getTime());
+
+  // 개인 Google 일정 추가 -> 달력 API와 가능 시간(availability)에 반영
+  teacherStore.set('personal-1', {
+    id: 'personal-1', status: 'confirmed', summary: '병원 예약',
+    start: { dateTime: '2090-01-10T14:00:00+09:00' },
+    end: { dateTime: '2090-01-10T15:00:00+09:00' },
+  });
+  const personal = (await api(teacher, 'GET', '/calendar/google-events?from=2090-01-10&to=2090-01-10')).data;
+  assert.deepEqual(personal.map((e) => e.title), ['병원 예약']);
+  const avail = (await api(teacher, 'GET', `/lessons/availability?groupId=${groupId}&date=2090-01-10&minutes=60`)).data;
+  assert.equal(avail.slots.some((s) => s.start === '14:00'), false);
+
+  // 수업 삭제 -> Google 캘린더에서도 삭제되고 연결 해제 가능
+  assert.equal((await api(teacher, 'DELETE', `/lessons/${ids[0]}`)).status, 200);
+  assert.equal(teacherStore.get(teacherEvent.id).status, 'cancelled');
+  assert.equal((await api(teacher, 'DELETE', '/calendar/connection')).status, 200);
+  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, false);
+});
+
+test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 정한다', { skip }, async () => {
+  const { teacher, student, parent, groupId } = await makeClass('del');
+  await connectCalendar(teacher, 'del-t');
+  await connectCalendar(student, 'del-s');
+  const [a, b] = (await api(teacher, 'POST', '/lessons', lesson(groupId, { weeks: 2 }))).data.ids;
+  const store = fakeCalendars.get('refresh-del-t');
+  const live = () => [...store.values()].filter((event) => event.status !== 'cancelled');
+  const remove = (id) => {
+    const event = live().find((item) => item.extendedProperties.private.tutorlogLessonId === id);
+    store.set(event.id, { id: event.id, status: 'cancelled', etag: `"gone-${id}"` });
+  };
+  const see = async (user, id) => (await api(user, 'GET', `/lessons/${id}`)).data;
+
+  remove(a);
+  remove(b);
+  assert.equal((await api(teacher, 'POST', '/calendar/sync')).data.pulled, 2);
+  assert.equal((await api(teacher, 'POST', '/calendar/sync')).data.pulled, 0); // 두 번 묻지 않는다
+  assert.equal(live().length, 0); // 정하기 전에는 다시 저장하지 않는다
+  assert.deepEqual([(await see(teacher, a)).status, (await see(teacher, a)).recheck, (await see(student, a)).recheck], ['scheduled', true, false]);
+  const asked = (await api(teacher, 'GET', '/notifications')).data.filter((n) => n.recheckId);
+  assert.deepEqual(asked.map((n) => n.recheckId).sort(), [a, b].sort());
+
+  assert.equal((await api(student, 'POST', `/lessons/${a}/keep`)).status, 403);
+  await api(teacher, 'POST', `/lessons/${a}/keep`);
+  assert.deepEqual(live().map((event) => event.extendedProperties.private.tutorlogLessonId), [a]);
+  await api(teacher, 'PUT', `/lessons/${b}/canceled`, { canceled: true });
+  assert.equal(live().length, 1);
+  assert.equal((await see(teacher, b)).recheck, false);
+  assert.equal((await api(teacher, 'GET', '/notifications')).data.some((n) => n.recheckId), false);
+  // 학생 캘린더에는 휴강으로 남고, 바쁜 시간으로 세지 않는다
+  const off = [...fakeCalendars.get('refresh-del-s').values()].find((event) => event.summary.includes('휴강'));
+  assert.equal(off.transparency, 'transparent');
+
+  // Google에서 시간을 옮기면 학생과 학부모에게 알림이 간다
+  const [event] = live();
+  store.set(event.id, { ...event, etag: '"moved"', start: { dateTime: '2090-01-11T19:00:00+09:00' }, end: { dateTime: '2090-01-11T20:30:00+09:00' } });
+  await api(teacher, 'POST', '/calendar/sync');
+  assert.equal((await noticesOf(parent))[0], '수업이 1월 11일 19:00로 바뀌었어요');
+  // 자정을 넘기는 시간은 수업으로 받지 않는다
+  store.set(event.id, { ...event, etag: '"late"', start: { dateTime: '2090-01-11T23:00:00+09:00' }, end: { dateTime: '2090-01-12T01:00:00+09:00' } });
+  await api(teacher, 'POST', '/calendar/sync');
+  assert.equal((await see(teacher, a)).start, '19:00');
+
+  // 연결을 끊었다가 다시 연결하거나 동시에 눌러도 같은 수업이 두 번 생기지 않는다
+  await api(teacher, 'DELETE', '/calendar/connection');
+  await connectCalendar(teacher, 'del-t');
+  assert.equal(live().length, 1);
+  await api(teacher, 'DELETE', `/lessons/${a}`);
+  await api(teacher, 'POST', '/calendar/sync');
+  store.clear();
+  const made = api(teacher, 'POST', '/lessons', lesson(groupId, { date: '2090-02-10' }));
+  await Promise.all([made, ...[1, 2, 3].map(() => api(teacher, 'POST', '/calendar/sync'))]);
+  assert.equal(live().length, 1);
+});
+
+test('가입하면서 캘린더를 연결하면 가입 다음 화면으로 돌아온다', { skip }, async () => {
+  const start = await fetch(`${url}/auth/google?${new URLSearchParams({ mode: 'signup', role: 'student', name: '김하나', calendar: 'on' })}`, { redirect: 'manual' });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const end = await fetch(`${url}/auth/google/callback?state=${state}&code=join-s`, { redirect: 'manual', headers: { cookie: cookieOf(start, 'oauth') } });
+  assert.equal(end.headers.get('location'), '/auth/google/calendar?next=invite');
+  const user = { cookie: cookieOf(end, 'session') };
+  const ask = await fetch(`${url}/auth/google/calendar?next=invite`, { redirect: 'manual', headers: { cookie: user.cookie } });
+  const back = await fetch(`${url}/auth/google/callback?state=${new URL(ask.headers.get('location')).searchParams.get('state')}&code=join-s`, {
+    redirect: 'manual', headers: { cookie: `${user.cookie}; ${cookieOf(ask, 'calendar_oauth')}` },
+  });
+  assert.equal(back.headers.get('location'), '/invite');
+  assert.equal((await api(user, 'GET', '/calendar/status')).data.connected, true);
+});
+
+test('프로필을 보고 이름, 연락처, 사진, 알림을 바꾼다', { skip }, async () => {
+  const { teacher, student, parent, groupId } = await makeClass('pf');
+  await api(teacher, 'POST', '/lessons', lesson(groupId));
+  const see = async (user) => (await api(user, 'GET', '/profile')).data;
+  assert.deepEqual((await see(teacher)).info, [['수업 그룹', '1개'], ['학생', '1명'], ['이번 달 수업', '0회']]);
+  assert.deepEqual((await see(student)).info, [['수업 그룹', '고2 수학'], ['선생님', '한지우'], ['연결된 학부모', '김현정']]);
+  assert.deepEqual((await see(parent)).info, [['자녀', '김민수'], ['수업 그룹', '고2 수학'], ['선생님', '한지우']]);
+  assert.equal('feedback' in (await see(student)).notify, false);
+
+  assert.equal((await api(null, 'GET', '/profile')).status, 401);
+  for (const wrong of [{ name: ' ' }, { name: '김', phone: '<b>' }]) assert.equal((await api(parent, 'PUT', '/profile', wrong)).status, 400);
+  await api(parent, 'PUT', '/profile', { name: '김정현', phone: '010-0000-9012', role: 'teacher' });
+  const changed = await see(parent);
+  assert.deepEqual([changed.name, changed.phone, changed.role], ['김정현', '010-0000-9012', 'parent']);
+
+  const photo = (user, body) => fetch(`${url}/api/profile/photo`, { method: 'PUT', headers: { cookie: user.cookie, 'content-type': 'application/octet-stream' }, body });
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+  assert.equal((await photo(parent, '<script>')).status, 400);
+  const big = await photo(parent, Buffer.alloc(5 * 1024 * 1024 + 1));
+  assert.deepEqual([big.status, (await big.json()).error], [413, '파일은 하나에 5MB까지 올릴 수 있어요.']);
+  const { photoUrl } = await (await photo(parent, png)).json();
+  const mine = await fetch(`${url}${photoUrl}`, { headers: { cookie: parent.cookie } });
+  assert.deepEqual([mine.headers.get('content-type'), Buffer.from(await mine.arrayBuffer())], ['image/png', png]);
+  assert.equal((await api(student, 'GET', '/profile/photo')).status, 404);
+  await api(parent, 'DELETE', '/profile/photo');
+  assert.equal((await see(parent)).photoUrl, null);
+
+  // 과제 알림을 끄면 과제 알림만 오지 않는다
+  await api(parent, 'PUT', '/profile/notify', { homework: false });
+  await api(teacher, 'POST', '/homeworks', { groupId, title: '과제', date: '2090-01-14', time: '17:00' });
+  assert.equal((await noticesOf(parent)).includes('새 과제가 올라왔어요'), false);
+  assert.equal((await noticesOf(student))[0], '새 과제가 올라왔어요');
+});
+
+test('마감이 지나면 교사에게 과제마다 한 번 알린다', { skip }, async () => {
+  const { teacher, groupId } = await makeClass('late');
+  const homework = { groupId, title: '12문제', date: '2090-01-14', time: '17:00' };
+  const { id } = (await api(teacher, 'POST', '/homeworks', homework)).data;
+  const count = async () => {
+    await api(teacher, 'GET', '/me');
+    return (await noticesOf(teacher)).filter((title) => title === '마감이 지났는데 학생 1명이 과제를 안 냈어요').length;
+  };
+  const pass = () => db.query("UPDATE homeworks SET due_at = now() - interval '1 minute' WHERE id = $1", [id]);
+  assert.equal(await count(), 0);
+  await pass();
+  assert.deepEqual([await count(), await count()], [1, 1]);
+  // 마감을 미루면 새 마감이 지났을 때 다시 알린다
+  await api(teacher, 'PUT', `/homeworks/${id}`, homework);
+  await pass();
+  assert.equal(await count(), 2);
 });

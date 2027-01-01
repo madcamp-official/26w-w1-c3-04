@@ -2,6 +2,7 @@
 import { api, ask, h, run, saveOrAsk, startPage } from './common.js';
 import { dateText } from './dates.js';
 import { lessonCards } from './study.js';
+import { recheckButtons } from './sync.js';
 import { field, placeButton, placeFields, readPlaceFields, timeRange } from './schedule.js';
 
 const id = new URLSearchParams(location.search).get('id');
@@ -41,6 +42,11 @@ function openDelete() {
     ...(lesson.repeats ? [['이후 반복 수업도 지우기', remove(true)]] : []),
   ]);
 }
+
+const recheckCard = () => h('section', { class: 'card' },
+  h('div', { class: 'row' }, h('h2', { class: 'grow' }, '이 수업을 계속할까요?'), h('span', { class: 'badge warn' }, '재확인 필요')),
+  h('p', {}, 'Google 캘린더에서 지운 수업이에요. 쉬는 날이면 휴강하고, 실수로 지웠으면 다시 추가해 주세요.'),
+  h('div', { class: 'row wrap' }, recheckButtons(id, load)));
 
 function timeCard() {
   const canceled = lesson.status === 'canceled';
@@ -98,7 +104,7 @@ function draw() {
   noteCard('수업 내용', '학생과 학부모에게 보여요', { name: 'sharedNote', maxlength: 1000 }, lesson.sharedNote),
   noteCard('비공개 메모', '선생님만 볼 수 있어요', { name: 'memo', maxlength: 2000, class: 'memo' }, lesson.memo),
   h('button', { type: 'submit', class: 'button white big' }, '내용 저장하기'));
-  box.replaceChildren(h('div', { class: 'stack' }, timeCard(), cards), form);
+  box.replaceChildren(h('div', { class: 'stack' }, lesson.recheck ? recheckCard() : '', timeCard(), cards), form);
   document.querySelector('#actions').replaceChildren(
     h('a', { class: 'button gray', href: `/homework-edit?groupId=${lesson.groupId}` }, '과제 설정'),
     h('a', { class: 'button gray', href: `/feedback?groupId=${lesson.groupId}` }, '피드백 쓰기'));

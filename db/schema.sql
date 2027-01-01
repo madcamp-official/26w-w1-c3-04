@@ -27,6 +27,14 @@ CREATE TABLE sessions (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 직접 올린 프로필 사진
+CREATE TABLE profile_photos (
+  user_id    bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  type       text NOT NULL CHECK (type IN ('image/jpeg','image/png')),
+  content    bytea NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- 학부모와 자녀 연결
 CREATE TABLE parent_children (
   parent_id  bigint NOT NULL REFERENCES users(id),
@@ -155,7 +163,8 @@ CREATE TABLE homeworks (
   description varchar(2000),
   due_at      timestamptz NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now(),
-  deleted_at  timestamptz
+  deleted_at  timestamptz,
+  late_told_at timestamptz                         -- 마감이 지났다고 선생님에게 알린 시각
 );
 
 -- 학생별 제출 (과제를 만들 때 학생 수만큼 생김)
@@ -263,6 +272,7 @@ CREATE TABLE google_events (
   google_event_id text NOT NULL,
   etag            text,                            -- Google 쪽 버전 표시
   synced_at       timestamptz NOT NULL DEFAULT now(),
+  deleted_at      timestamptz,                     -- 선생님이 Google에서 지운 것을 알게 된 시각 (재확인 필요)
   PRIMARY KEY (lesson_id, user_id),
   UNIQUE (user_id, google_event_id)
 );

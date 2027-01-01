@@ -37,7 +37,15 @@ export function h(tag, props = {}, ...children) {
 }
 
 export const dot = (color) => h('span', { class: 'dot', color });
-export const avatar = (name) => h('span', { class: 'avatar', 'aria-hidden': 'true' }, name.length > 2 ? name.slice(-2) : name);
+// 사진이 없거나 불러오지 못하면 이름 글자를 보여 준다.
+export function avatar(name, photoUrl) {
+  const box = h('span', { class: 'avatar', 'aria-hidden': 'true' }, name.length > 2 ? name.slice(-2) : name);
+  if (photoUrl) {
+    const image = h('img', { src: photoUrl, alt: '', referrerpolicy: 'no-referrer', onerror: () => image.remove() });
+    box.append(image);
+  }
+  return box;
+}
 
 // 메뉴 아이콘
 const ICONS = {
@@ -151,13 +159,14 @@ export async function startPage(current, { only } = {}) {
   const link = ([label, href, name]) => h('a', { href, 'aria-current': current === label ? 'page' : null }, icon(name), label);
 
   document.querySelector('.sidebar')?.replaceChildren(
-    h('div', { class: 'profile' }, avatar(me.name), h('div', { class: 'grow' }, h('strong', {}, me.name), h('small', {}, ROLE_NAMES[me.role])),
+    h('div', { class: 'profile' },
+      h('a', { class: 'me', href: '/profile', 'aria-label': `${me.name} 프로필 설정`, 'aria-current': current === '프로필' ? 'page' : null },
+        avatar(me.name, me.photoUrl), h('span', { class: 'grow' }, h('strong', {}, me.name), h('small', {}, ROLE_NAMES[me.role]))),
       h('a', { class: 'bell', href: '/notifications', 'aria-label': me.unread ? '알림, 새 알림 있음' : '알림', 'aria-current': current === '알림' ? 'page' : null },
         icon('bell'), me.unread ? h('span', { class: 'new' }) : null)),
     ...menus.map(link),
     ...(teacher ? [groupMenu(current, study, link)] : [...study, ['초대 코드 입력', '/invite', 'ticket']].map(link)),
     h('div', { id: 'children' }),
-    h('button', { type: 'button', class: 'logout', onclick: logout }, '로그아웃'),
   );
   if (me.role === 'parent') showChildren().catch(() => {}); // 요약을 못 불러와도 화면은 쓸 수 있다
   return me;
