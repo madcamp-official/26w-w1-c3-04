@@ -97,12 +97,18 @@ function drawFamily(groups, progress, requests, feedback, past) {
     tiles.length ? h('div', { class: 'stack small' }, tiles) : h('p', { class: 'sub' }, feedback ? '아직 받은 피드백이 없어요.' : '최근 한 달 동안 선생님이 쓴 수업 내용이 없어요.'));
 }
 
-// Google 캘린더가 연결되지 않았을 때만 안내한다. 동기화 상태는 캘린더 화면에서 본다.
+// Google 캘린더가 연결되지 않았거나 대상 캘린더를 아직 고르지 않았을 때 안내한다.
 function showCalendarLink(calendar) {
   const box = $('#home-google-sync');
-  if (!calendar?.configured || (calendar.connected && calendar.status === 'connected')) return;
+  if (!calendar?.configured || (calendar.connected && calendar.status === 'connected' && calendar.calendarSelected)) return;
   box.hidden = false;
-  if (calendar.status === 'reconnect_needed') {
+  if (calendar.connected && calendar.status === 'connected' && !calendar.calendarSelected) {
+    box.replaceChildren(
+      h('span', { class: 'badge warn' }, '캘린더 선택 필요'),
+      h('span', { class: 'grow sub' }, 'Google 계정이 연결됐어요. 동기화할 대상 캘린더를 먼저 선택해 주세요.'),
+      h('a', { class: 'button', href: '/calendar' }, '대상 캘린더 선택'),
+    );
+  } else if (calendar.status === 'reconnect_needed') {
     box.replaceChildren(h('span', { class: 'badge warn' }, '재연결 필요'), h('span', { class: 'grow sub' }, 'Google 캘린더 연결이 만료됐어요.'),
       h('a', { class: 'button', href: '/auth/google/calendar' }, '다시 연결'));
   }

@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createApp } from '../app.js';
-import { formatGoogleEventForUi, lessonToGoogleEvent, parseGoogleEventPeriod, subtractInterval } from '../src/calendar.js';
+import { calendarsToRead, formatGoogleEventForUi, lessonToGoogleEvent, parseGoogleEventPeriod, subtractInterval } from '../src/calendar.js';
 import { createCipher } from '../src/crypto.js';
 import { createDb } from '../src/db.js';
 import { updateDb } from '../db/update.js';
@@ -18,8 +18,15 @@ const skip = testUrl ? false : 'TEST_DATABASE_URL이 없어서 건너뜀';
 let server, url, db;
 
 // 로그인 코드(code)를 그대로 Google 계정 번호로 쓰는 가짜 Google
-const fakeCalendars = new Map(); // refreshToken -> Map<eventId, event>
+const fakeCalendars = new Map(); // `${refreshToken}:${calendarId}` -> Map<eventId, event>
 let fakeEventSeq = 0;
+
+function fakeStore(refreshToken, calendarId = 'primary') {
+  const key = `${refreshToken}:${calendarId}`;
+  const store = fakeCalendars.get(key) ?? new Map();
+  fakeCalendars.set(key, store);
+  return store;
+}
 
 const google = {
   getLoginUrl: ({ state }) => `https://google.test/?state=${state}`,
@@ -34,33 +41,35 @@ const google = {
 
 const calendarClient = {
   async listCalendars() {
-    return [{ id: 'primary', summary: '기본 캘린더 (기본)', primary: true }];
+    return [
+      { id: 'primary', summary: '기본 캘린더 (기본)', primary: true },
+      { id: 'tutor-cal', summary: '과외 전용 캘린더', primary: false },
+    ];
   },
-  async createEvent(refreshToken, _calendarId, body) {
-    const store = fakeCalendars.get(refreshToken) ?? new Map();
-    fakeCalendars.set(refreshToken, store);
+  async createEvent(refreshToken, calendarId, body) {
+    const store = fakeStore(refreshToken, calendarId);
     const id = `g-evt-${++fakeEventSeq}`;
     const saved = { id, etag: `"etag-${fakeEventSeq}-1"`, status: 'confirmed', ...body };
     store.set(id, saved);
     return saved;
   },
-  async updateEvent(refreshToken, _calendarId, eventId, body) {
-    const store = fakeCalendars.get(refreshToken) ?? new Map();
+  async updateEvent(refreshToken, calendarId, eventId, body) {
+    const store = fakeStore(refreshToken, calendarId);
     const prev = store.get(eventId) ?? { id: eventId };
     const saved = { ...prev, ...body, id: eventId, etag: `"etag-${eventId}-${Date.now()}-${++fakeEventSeq}"`, status: 'confirmed' };
     store.set(eventId, saved);
     return saved;
   },
-  async deleteEvent(refreshToken, _calendarId, eventId) {
-    const store = fakeCalendars.get(refreshToken);
-    if (store?.has(eventId)) store.set(eventId, { id: eventId, status: 'cancelled', etag: `"etag-del-${++fakeEventSeq}"` });
+  async deleteEvent(refreshToken, calendarId, eventId) {
+    const store = fakeStore(refreshToken, calendarId);
+    if (store.has(eventId)) store.set(eventId, { id: eventId, status: 'cancelled', etag: `"etag-del-${++fakeEventSeq}"` });
   },
-  async listChanges(refreshToken) {
-    const store = fakeCalendars.get(refreshToken) ?? new Map();
+  async listChanges(refreshToken, calendarId) {
+    const store = fakeStore(refreshToken, calendarId);
     return { items: [...store.values()], nextSyncToken: `sync-${++fakeEventSeq}` };
   },
-  async listRangeEvents(refreshToken, _calendarId, { timeMin, timeMax }) {
-    const store = fakeCalendars.get(refreshToken) ?? new Map();
+  async listRangeEvents(refreshToken, calendarId, { timeMin, timeMax }) {
+    const store = fakeStore(refreshToken, calendarId);
     const min = new Date(timeMin);
     const max = new Date(timeMax);
     return [...store.values()].filter((ev) => {
@@ -69,8 +78,8 @@ const calendarClient = {
       return start >= min && start < max;
     });
   },
-  async queryFreeBusy(refreshToken, { timeMin, timeMax }) {
-    const events = await this.listRangeEvents(refreshToken, 'primary', { timeMin, timeMax });
+  async queryFreeBusy(refreshToken, { calendarId = 'primary', timeMin, timeMax }) {
+    const events = await this.listRangeEvents(refreshToken, calendarId, { timeMin, timeMax });
     return events
       .filter((ev) => ev.start?.dateTime && ev.end?.dateTime)
       .map((ev) => ({ start: ev.start.dateTime, end: ev.end.dateTime }));
@@ -167,6 +176,8 @@ test('토큰 암호화와 Google 캘린더 변환 도우미가 올바르게 동�
     { start: new Date('2090-01-10T15:00:00+09:00'), end: new Date('2090-01-10T16:30:00+09:00') },
   );
   assert.equal(busy.length, 2);
+  assert.deepEqual(calendarsToRead({ calendarId: 'tutor-cal' }), ['tutor-cal']);
+  assert.deepEqual(calendarsToRead({ calendarId: 'primary' }), ['primary']);
 });
 
 test('가입과 로그인', { skip }, async () => {
@@ -577,7 +588,7 @@ test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간�
 test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
   // 마감이 지난 예전 과제로 알림이 한꺼번에 오지 않는지도 본다
   const before = await db.query('SELECT count(*) FROM files');
-  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; DROP TABLE profile_photos;');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; ALTER TABLE google_calendars DROP COLUMN calendar_selected; DROP TABLE profile_photos;');
   await db.query("UPDATE homeworks SET due_at = now() - interval '1 day'");
   await updateDb(db);
   await updateDb(db); // 두 번 실행해도 괜찮다
@@ -589,28 +600,43 @@ test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, asy
   assert.deepEqual(safe.rows, [{ on: true }]);
 });
 
-async function connectCalendar(user, code) {
+async function connectCalendar(user, code, calendarId = null) {
   const start = await fetch(`${url}/auth/google/calendar`, { redirect: 'manual', headers: { cookie: user.cookie } });
   const state = new URL(start.headers.get('location')).searchParams.get('state');
   const end = await fetch(`${url}/auth/google/callback?state=${state}&code=${code}`, {
     redirect: 'manual',
     headers: { cookie: `${user.cookie}; ${cookieOf(start, 'calendar_oauth')}` },
   });
-  return end.headers.get('location');
+  const location = end.headers.get('location');
+  if (calendarId) {
+    await api(user, 'PUT', '/calendar/settings', { calendarId, calendarSelected: true });
+    await api(user, 'POST', '/calendar/sync');
+  }
+  return location;
 }
 
 test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, async () => {
   const { teacher, student, groupId } = await makeClass('gcal');
   assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, false);
-  assert.equal(await connectCalendar(teacher, 'gcal-t'), '/calendar?calendar_synced=ok');
-  assert.equal(await connectCalendar(student, 'gcal-s'), '/calendar?calendar_synced=ok');
-  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, true);
+  // 처음 연결 직후에는 대상 캘린더를 선택하기 전까지 자동 동기화하지 않는다
+  assert.equal(await connectCalendar(teacher, 'gcal-t'), '/calendar?calendar_synced=select');
+  const beforeSelect = (await api(teacher, 'GET', '/calendar/status')).data;
+  assert.deepEqual([beforeSelect.connected, beforeSelect.calendarSelected], [true, false]);
+  assert.equal((await api(teacher, 'POST', '/calendar/sync')).status, 409);
 
-  // 수업 등록 -> 교사와 학생 Google 캘린더에 자동 Push
+  // 대상 캘린더(tutor-cal)를 선택한 뒤 동기화한다
+  assert.equal((await api(teacher, 'PUT', '/calendar/settings', { calendarId: 'tutor-cal', calendarSelected: true })).status, 200);
+  assert.equal((await api(teacher, 'POST', '/calendar/sync')).status, 200);
+  assert.equal(await connectCalendar(student, 'gcal-s', 'primary'), '/calendar?calendar_synced=select');
+  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.calendarSelected, true);
+
+  // 수업 등록 -> 교사(tutor-cal)와 학생(primary) Google 캘린더에 자동 Push
   const { ids } = (await api(teacher, 'POST', '/lessons', lesson(groupId))).data;
-  const teacherStore = fakeCalendars.get('refresh-gcal-t');
-  const studentStore = fakeCalendars.get('refresh-gcal-s');
+  const teacherStore = fakeStore('refresh-gcal-t', 'tutor-cal');
+  const teacherPrimary = fakeStore('refresh-gcal-t', 'primary');
+  const studentStore = fakeStore('refresh-gcal-s', 'primary');
   assert.equal(teacherStore.size, 1);
+  assert.equal(teacherPrimary.size, 0);
   assert.equal(studentStore.size, 1);
 
   // 교사의 Google 캘린더에서 수업 시간을 옮긴 뒤 Pull -> TutorLog와 학생 Google 캘린더에 반영
@@ -628,7 +654,12 @@ test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, asy
   const [studentEvent] = studentStore.values();
   assert.equal(new Date(studentEvent.start.dateTime).getTime(), new Date('2090-01-10T19:00:00+09:00').getTime());
 
-  // 개인 Google 일정 추가 -> 달력 API와 가능 시간(availability)에 반영
+  // 개인 Google 일정: 기본 캘린더 일정은 무시하고 대상 캘린더(tutor-cal) 일정만 표시·가능 시간에 반영
+  teacherPrimary.set('primary-only', {
+    id: 'primary-only', status: 'confirmed', summary: '기본 캘린더 일정',
+    start: { dateTime: '2090-01-10T11:00:00+09:00' },
+    end: { dateTime: '2090-01-10T12:00:00+09:00' },
+  });
   teacherStore.set('personal-1', {
     id: 'personal-1', status: 'confirmed', summary: '병원 예약',
     start: { dateTime: '2090-01-10T14:00:00+09:00' },
@@ -638,6 +669,7 @@ test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, asy
   assert.deepEqual(personal.map((e) => e.title), ['병원 예약']);
   const avail = (await api(teacher, 'GET', `/lessons/availability?groupId=${groupId}&date=2090-01-10&minutes=60`)).data;
   assert.equal(avail.slots.some((s) => s.start === '14:00'), false);
+  assert.equal(avail.slots.some((s) => s.start === '11:00'), true);
 
   // 수업 삭제 -> Google 캘린더에서도 삭제되고 연결 해제 가능
   assert.equal((await api(teacher, 'DELETE', `/lessons/${ids[0]}`)).status, 200);
@@ -648,10 +680,10 @@ test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, asy
 
 test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 정한다', { skip }, async () => {
   const { teacher, student, parent, groupId } = await makeClass('del');
-  await connectCalendar(teacher, 'del-t');
-  await connectCalendar(student, 'del-s');
+  await connectCalendar(teacher, 'del-t', 'primary');
+  await connectCalendar(student, 'del-s', 'primary');
   const [a, b] = (await api(teacher, 'POST', '/lessons', lesson(groupId, { weeks: 2 }))).data.ids;
-  const store = fakeCalendars.get('refresh-del-t');
+  const store = fakeStore('refresh-del-t', 'primary');
   const live = () => [...store.values()].filter((event) => event.status !== 'cancelled');
   const remove = (id) => {
     const event = live().find((item) => item.extendedProperties.private.tutorlogLessonId === id);
@@ -676,7 +708,7 @@ test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 �
   assert.equal((await see(teacher, b)).recheck, false);
   assert.equal((await api(teacher, 'GET', '/notifications')).data.some((n) => n.recheckId), false);
   // 학생 캘린더에는 휴강으로 남고, 바쁜 시간으로 세지 않는다
-  const off = [...fakeCalendars.get('refresh-del-s').values()].find((event) => event.summary.includes('휴강'));
+  const off = [...fakeStore('refresh-del-s', 'primary').values()].find((event) => event.summary.includes('휴강'));
   assert.equal(off.transparency, 'transparent');
 
   // Google에서 시간을 옮기면 학생과 학부모에게 알림이 간다
@@ -691,7 +723,7 @@ test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 �
 
   // 연결을 끊었다가 다시 연결하거나 동시에 눌러도 같은 수업이 두 번 생기지 않는다
   await api(teacher, 'DELETE', '/calendar/connection');
-  await connectCalendar(teacher, 'del-t');
+  await connectCalendar(teacher, 'del-t', 'primary');
   assert.equal(live().length, 1);
   await api(teacher, 'DELETE', `/lessons/${a}`);
   await api(teacher, 'POST', '/calendar/sync');
