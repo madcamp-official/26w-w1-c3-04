@@ -286,6 +286,7 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .tile.selected, .tile.pick[aria-pressed='true'] { border-color: var(--ink); background: #fff; }
 .tile.pick { display: flex; flex-direction: column; gap: 4px; width: 100%; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .tile .button { margin-top: 10px; }
+.tile .button.light { background: #fff; }
 .badge.wait { background: #ede9fe; color: #5b21b6; }
 .badge.ok { background: #dcfce7; color: #166534; }
 .badge.no { background: #fee2e2; color: #991b1b; }
@@ -427,8 +428,9 @@ dialog.card { max-height: calc(100vh - 24px); overflow-y: auto; }
 .sidebar .menu-group.inside :is(a, button):hover { background: var(--tile); }
 .sidebar .menu-group.inside a[aria-current] { background: #e4e4e7; }
 
-/* 학부모 메뉴 아래의 자녀 요약 */
-#children { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+/* 학부모 프로필 아래의 자녀 요약 */
+#children { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+#children:empty { display: none; }
 .child { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 12px; background: #3a3c42; font-size: 14px; }
 .child .progress { background: #5b5e66; }
 
@@ -503,7 +505,6 @@ label.unit { cursor: pointer; }
   .item .redo { padding-left: 0; }
   .notice .time { width: auto; }
   .menu-group { width: 100%; }
-  #children { width: 100%; margin: 0; }
 }
 
 /* ===== 프로필 ===== */
@@ -538,3 +539,12 @@ label.unit { cursor: pointer; }
   #children { width: 100%; }
 }
 .grid.three.info-tiles { margin-top: 0; gap: 12px; }
+
+/* 물어보는 창: 오른쪽 위 X, 버튼은 나란히 놓고 낱말 중간에서 줄을 바꾸지 않는다 */
+dialog.card { position: fixed; word-break: keep-all; }
+dialog.card > h2 { padding-right: 36px; }
+dialog .close { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink); cursor: pointer; }
+dialog .close:hover { background: var(--tile); }
+.dialog-buttons .button { flex: 1 1 calc(50% - 4px); max-width: 100%; }
+
+.group-line:has(+ .button), .group-line:has(+ .group-line[hidden]) { border: 0; }

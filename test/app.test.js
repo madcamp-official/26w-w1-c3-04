@@ -376,7 +376,7 @@ test('일정 변경을 요청하고 승인하거나 거절한다', { skip }, asy
   });
   const see = async (user, i) => (await api(user, 'GET', `/lessons/${ids[i]}`)).data;
 
-  assert.equal((await ask(teacher, 0)).status, 403);
+  assert.equal((await ask(outsider, 0)).status, 404);
   assert.equal((await ask(student, 0, { date: '2020-01-01' })).status, 400);
   assert.equal((await ask(student, 0, { date: '2090-01-10', start: '17:00', end: '18:30', place: cafe.name })).status, 400);
   const busy = await ask(student, 0, { date: '2090-01-17', start: '17:00', end: '18:30' });
@@ -486,7 +486,10 @@ test('과제를 내고, 제출하고, 확인한다', { skip }, async () => {
   assert.equal((await api(student, 'POST', review, { status: 'confirmed' })).status, 403);
   assert.equal((await api(outsider, 'POST', review, { status: 'confirmed' })).status, 404);
   assert.equal((await api(teacher, 'POST', review, { status: 'redo' })).status, 400);
+  await api(teacher, 'POST', review, { status: 'confirmed' });
+  assert.equal((await noticesOf(student))[0], '선생님이 과제를 확인했어요');
   await api(teacher, 'POST', review, { status: 'redo', redoNote: '3번 다시' });
+  assert.equal((await noticesOf(student)).includes('선생님이 과제를 확인했어요'), false);
   assert.equal((await see(student)).redoNote, '3번 다시');
   assert.equal((await noticesOf(student))[0], '보완할 과제가 있어요');
   await api(student, 'POST', path, { fileIds: [second], memo: '고쳤어요' });
@@ -577,7 +580,7 @@ test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간�
 test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
   // 마감이 지난 예전 과제로 알림이 한꺼번에 오지 않는지도 본다
   const before = await db.query('SELECT count(*) FROM files');
-  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; DROP TABLE profile_photos;');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; DROP TABLE profile_photos; DROP TABLE change_answers;');
   await db.query("UPDATE homeworks SET due_at = now() - interval '1 day'");
   await updateDb(db);
   await updateDb(db); // 두 번 실행해도 괜찮다
@@ -765,4 +768,44 @@ test('마감이 지나면 교사에게 과제마다 한 번 알린다', { skip }
   await api(teacher, 'PUT', `/homeworks/${id}`, homework);
   await pass();
   assert.equal(await count(), 2);
+});
+
+test('교사가 일정 변경을 제안하고 학생이 모두 동의하면 바뀐다', { skip }, async () => {
+  const { teacher, student, parent, groupId, studentCode } = await makeClass('prop');
+  const outsider = await signIn('prop-x', 'student');
+  const [a, b] = (await api(teacher, 'POST', '/lessons', lesson(groupId, { weeks: 2 }))).data.ids;
+  const offer = (lessonId, change) => api(teacher, 'POST', '/requests', { lessonId, date: '2090-01-11', start: '10:00', end: '11:30', place: cafe.name, ...change });
+  const list = async (user) => (await api(user, 'GET', '/requests')).data;
+  const answer = (user, id, kind, body) => api(user, 'POST', `/requests/${id}/${kind}`, body);
+
+  const first = (await offer(a)).data.id;
+  assert.equal((await noticesOf(student))[0], '선생님이 일정 변경을 제안했어요');
+  assert.equal((await noticesOf(parent))[0], '선생님이 일정 변경을 제안했어요');
+  assert.deepEqual([(await list(teacher))[0].canAnswer, (await list(student))[0].canAnswer, (await list(parent))[0].canAnswer], [false, true, true]);
+  assert.equal((await answer(teacher, first, 'approve')).status, 403); // 내 제안에 내가 답할 수 없다
+  assert.equal((await answer(outsider, first, 'approve')).status, 404);
+  // 학생이 보낸 시간은 무시하고 제안한 시간으로 바뀐다
+  assert.equal((await answer(student, first, 'approve', { date: '2090-03-01', start: '09:00', end: '10:00' })).data.done, true);
+  const moved = (await api(parent, 'GET', `/lessons/${a}`)).data;
+  assert.deepEqual([moved.date, moved.start], ['2090-01-11', '10:00']);
+  assert.equal((await noticesOf(teacher))[0], '1월 10일 수업이 1월 11일 10:00로 바뀌었어요');
+  assert.equal((await answer(parent, first, 'approve')).status, 409);
+
+  // 학생이 둘이면 둘 다 동의해야 하고, 학부모가 자녀 대신 답할 수 있다
+  const friend = await signIn('prop-f', 'student', 'signup', '이서연');
+  await api(friend, 'POST', `/invites/${studentCode}/join`);
+  const second = (await offer(b, { date: '2090-01-18' })).data.id;
+  assert.equal((await answer(parent, second, 'approve')).data.done, false);
+  assert.equal((await api(student, 'GET', `/lessons/${b}`)).data.date, '2090-01-17');
+  assert.equal((await answer(student, second, 'approve')).status, 403); // 학부모가 이미 답했다
+  assert.deepEqual([(await list(teacher))[0].agreed, (await list(teacher))[0].students], [1, 2]);
+  assert.equal((await answer(friend, second, 'reject', { reason: '학원이 있어요' })).status, 200);
+  assert.equal((await noticesOf(teacher))[0], '1월 17일 수업 변경 제안이 거절됐어요');
+  const third = (await offer(b, { date: '2090-01-18' })).data.id;
+  assert.equal((await answer(student, third, 'cancel')).status, 403);
+  assert.equal((await answer(teacher, third, 'cancel')).status, 200);
+  const fourth = (await offer(b, { date: '2090-01-18' })).data.id;
+  const both = await Promise.all([answer(student, fourth, 'approve'), answer(friend, fourth, 'approve')]);
+  assert.deepEqual(both.map((r) => r.data.done).sort(), [false, true]); // 동시에 동의해도 한 번만 바뀐다
+  assert.equal((await api(friend, 'GET', `/lessons/${b}`)).data.date, '2090-01-18');
 });

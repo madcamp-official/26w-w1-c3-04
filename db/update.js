@@ -26,6 +26,15 @@ const UPDATES = [
     );
     ALTER TABLE profile_photos ENABLE ROW LEVEL SECURITY;`,
   '프로필 사진을 저장할 자리를 만들었어요.'],
+  ["to_regclass('public.change_answers') IS NOT NULL", `
+    CREATE TABLE IF NOT EXISTS change_answers (
+      request_id bigint NOT NULL REFERENCES change_requests(id) ON DELETE CASCADE,
+      student_id bigint NOT NULL REFERENCES users(id), -- 학부모가 대신 답하면 그 자녀
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (request_id, student_id)
+    );
+    ALTER TABLE change_answers ENABLE ROW LEVEL SECURITY;`,
+  '선생님의 일정 제안에 답할 자리를 만들었어요.'],
 ];
 
 export async function updateDb(db) {

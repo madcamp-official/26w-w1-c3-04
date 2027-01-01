@@ -37,9 +37,9 @@ function openDelete() {
     await api('DELETE', `/lessons/${id}${following ? '?following=1' : ''}`);
     location.href = `/calendar?date=${lesson.date}`;
   };
-  ask('수업을 지울까요?', '캘린더에서 사라지고 되돌릴 수 없어요. 쉬는 날이면 휴강하기를 눌러 주세요.', [
-    ['이 수업만 지우기', remove(false)],
-    ...(lesson.repeats ? [['이후 반복 수업도 지우기', remove(true)]] : []),
+  ask('수업을 지울까요?', `캘린더에서 사라지고 되돌릴 수 없어요. 쉬는 날이면 휴강하기를 눌러 주세요.${lesson.repeats ? ' 반복 수업도 지우면 이 수업부터 뒤의 수업이 모두 사라져요.' : ''}`, [
+    [lesson.repeats ? '이 수업만 지우기' : '지우기', remove(false)],
+    ...(lesson.repeats ? [['반복 수업도 지우기', remove(true)]] : []),
   ]);
 }
 

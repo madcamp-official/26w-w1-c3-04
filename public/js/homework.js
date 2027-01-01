@@ -37,7 +37,7 @@ async function familyPage(me) {
   content.append(h('section', { class: 'card' },
     items.length ? h('div', { class: 'list' }, items.map(({ homework, child }) => {
       const href = `/submit?id=${homework.id}${student ? '' : `&student=${child.id}`}`;
-      const label = student ? { todo: '제출하기', redo: '다시 제출' }[child.status] ?? '보기' : '보기';
+      const label = student ? { todo: '제출하기', submitted: '수정', redo: '다시 제출' }[child.status] ?? '보기' : '보기';
       return h('div', { class: 'item' },
         h('div', { class: 'grow' }, h('strong', { class: 'big-text' }, homework.title),
           h('p', { class: 'sub clip' }, text(child, homework)),

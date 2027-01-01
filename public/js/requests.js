@@ -1,7 +1,7 @@
-// 일정 조율 (교사). 받은 요청을 고르고, 시간을 확인해 승인하거나 거절한다.
-import { api, ask, dot, h, run, saveOrAsk, startPage } from './common.js';
+// 일정 조율 (교사). 받은 요청은 시간을 확인해 승인하거나 거절한다. 내가 먼저 제안하는 화면은 /request 다.
+import { api, dot, h, run, saveOrAsk, startPage } from './common.js';
 import { dateText, toMinutes } from './dates.js';
-import { changeText, compareBars, drawSlots, loadAvailability, requestTile, scheduleBox, statusBadge } from './schedule.js';
+import { askReject, changeText, compareBars, drawSlots, loadAvailability, requestTile, scheduleBox, senderText, sentTile, statusBadge } from './schedule.js';
 
 const $ = (selector) => document.querySelector(selector);
 let current; // 지금 보고 있는 요청
@@ -9,14 +9,21 @@ let loading = 0;
 
 async function load() {
   const requests = await api('GET', '/requests');
-  const pending = requests.filter((r) => r.status === 'pending');
+  const pending = requests.filter((r) => r.canAnswer);
+  const sent = requests.filter((r) => r.mine && r.status === 'pending');
   const done = requests.filter((r) => r.status !== 'pending').slice(0, 10);
 
   $('#count').textContent = `받은 요청 ${pending.length}개`;
   $('#history-card').hidden = !done.length;
-  $('#history').replaceChildren(...done.map((request) => requestTile(request, request.who)));
+  $('#history').replaceChildren(...done.map((request) => requestTile(request, senderText(request))));
+  $('#sent-card').hidden = !sent.length;
+  $('#sent').replaceChildren(...sent.map((request) => sentTile(request, load)));
   if (!pending.length) $('#pending').replaceChildren(h('p', { class: 'sub' }, '답할 요청이 없어요.'));
-  $('#detail').hidden = !pending.length;
+  if (!pending.length) {
+    $('#detail').replaceChildren(h('h2', {}, '먼저 일정을 조율해 보세요'),
+      h('p', {}, '바꾸고 싶은 수업과 시간을 골라 보내면 학생이나 학부모가 답해요. 모두 동의하면 일정이 바뀌어요.'),
+      h('a', { class: 'button', href: '/request' }, '일정 조율하기'));
+  }
   $('#slot-card').hidden = !pending.length;
   if (pending.length) await select(pending, pending[0]);
 }
@@ -50,24 +57,16 @@ function draw(request, result, selected) {
     h('div', { class: 'two' },
       scheduleBox('지금 일정', request.old, request.old.place),
       scheduleBox('바꿀 일정', { date, ...selected }, place, true)),
-    request.reason ? h('p', { class: 'note' }, request.reason) : null,
+    request.reason ? h('p', { class: 'note' }, request.reason) : '',
     h('h3', {}, `${dateText(date)} 일정 비교`),
     compareBars(result, selected),
     h('div', { class: 'row wrap end' },
-      h('button', { type: 'button', class: 'button light', onclick: () => reject(request) }, '거절'),
+      h('button', { type: 'button', class: 'button light', onclick: () => askReject(request, load) }, '거절'),
       h('button', {
         type: 'button', class: 'button',
         onclick: (event) => run(event.currentTarget, () => saveOrAsk(
           (force) => api('POST', `/requests/${request.id}/approve`, { date, ...selected, force }), load)),
       }, '승인하기')));
-}
-
-function reject(request) {
-  const reason = h('textarea', { rows: 3, maxlength: 300, placeholder: '그날은 다른 일정이 있어요.' });
-  ask('요청을 거절할까요?', '수업은 지금 일정 그대로 남아요.', [['거절하기', async () => {
-    await api('POST', `/requests/${request.id}/reject`, { reason: reason.value });
-    await load();
-  }]], [h('label', { class: 'field' }, '이유 (선택, 보낸 사람에게 보여요)', reason)]);
 }
 
 run(null, async () => {
