@@ -1,0 +1,21 @@
+{
+  "name": "tutorlog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TutorLog(과외로그): 과외 일정, 과제, 진도, 피드백을 한곳에서 관리하는 웹 서비스",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js",
+    "test": "node --test --env-file-if-exists=.env.test",
+    "db:setup": "node --env-file-if-exists=.env db/setup.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "google-auth-library": "^11.4.1",
+    "pg": "^8.23.1"
+  }
+}
