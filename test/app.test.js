@@ -125,7 +125,7 @@ async function api(user, method, path, body) {
 }
 
 const math = {
-  name: '고2 수학', subject: '수학', color: '#2563EB',
+  name: '고2 수학', subject: '수학', schoolLevel: 'high', color: '#2563EB',
   times: [{ weekday: 2, start: '17:00', end: '18:30' }, { weekday: 4, start: '17:00', end: '18:30' }],
   place: { type: 'offline', name: '한빛 스터디카페 2층' },
 };
@@ -275,14 +275,15 @@ test('그룹은 만든 교사만 고칠 수 있다', { skip }, async () => {
   assert.equal((await api(other, 'POST', `/groups/${data.id}/archive`)).status, 404);
   assert.equal((await api(other, 'POST', `/groups/${data.id}/codes`, {})).status, 404);
 
-  const wrong = [{ name: ' ' }, { color: 'red' }, { times: [] }, { times: [{ weekday: 1, start: '18:00', end: '17:00' }] },
+  const wrong = [{ name: ' ' }, { color: 'red' }, { schoolLevel: undefined }, { schoolLevel: 'college' }, { times: [] }, { times: [{ weekday: 1, start: '18:00', end: '17:00' }] },
     { place: { type: 'online', name: '온라인', onlineUrl: 'javascript:alert(1)' } }];
   for (const change of wrong) assert.equal((await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, ...change })).status, 400);
 
   const online = { type: 'online', name: '온라인', onlineUrl: 'https://example.com/class' };
-  await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, name: '고3 수학', times: math.times.slice(1), place: online });
+  await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, name: '중3 수학', schoolLevel: 'middle', times: math.times.slice(1), place: online });
   const [group] = (await api(teacher, 'GET', '/groups')).data;
-  assert.equal(group.name, '고3 수학');
+  assert.equal(group.name, '중3 수학');
+  assert.equal(group.schoolLevel, 'middle');
   assert.equal(group.times.length, 1);
   assert.deepEqual(group.place, online);
 
@@ -591,7 +592,7 @@ test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간�
 test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
   // 마감이 지난 예전 과제로 알림이 한꺼번에 오지 않는지도 본다
   const before = await db.query('SELECT count(*) FROM files');
-  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; ALTER TABLE google_calendars DROP COLUMN calendar_selected; DROP TABLE profile_photos; DROP TABLE change_answers;');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; ALTER TABLE google_calendars DROP COLUMN calendar_selected; DROP TABLE profile_photos; DROP TABLE change_answers; ALTER TABLE class_groups DROP COLUMN school_level;');
   await db.query("UPDATE homeworks SET due_at = now() - interval '1 day'");
   await updateDb(db);
   await updateDb(db); // 두 번 실행해도 괜찮다
@@ -601,6 +602,8 @@ test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, asy
   assert.equal((await db.query('SELECT 1 FROM homeworks WHERE late_told_at IS NULL')).rowCount, 0);
   const safe = await db.query("SELECT relrowsecurity AS on FROM pg_class WHERE relname = 'profile_photos'");
   assert.deepEqual(safe.rows, [{ on: true }]);
+  const added = await db.query('SELECT count(*)::int AS groups, count(school_level)::int AS filled FROM class_groups');
+  assert.ok(added.rows[0].groups > 0 && added.rows[0].filled === 0); // 예전 그룹은 남고 학교급만 비어 있다
 });
 
 async function connectCalendar(user, code, calendarId = null) {

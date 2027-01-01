@@ -50,6 +50,7 @@ CREATE TABLE class_groups (
   teacher_id bigint NOT NULL REFERENCES users(id),
   name       varchar(40) NOT NULL,                 -- 고2 수학
   subject    varchar(20) NOT NULL,                 -- 수학
+  school_level text CHECK (school_level IN ('elementary','middle','high')), -- 초등학생 이하, 중학생, 고등학생. 예전 그룹은 비어 있다
   color      char(7) NOT NULL,                     -- #2563EB
   status     text NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
   created_at timestamptz NOT NULL DEFAULT now()
