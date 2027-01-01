@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createApp } from '../app.js';
 import { createDb } from '../src/db.js';
+import { updateDb } from '../db/update.js';
 
 const testUrl = process.env.TEST_DATABASE_URL;
 if (testUrl && !new URL(testUrl).pathname.endsWith('_test')) {
@@ -326,4 +327,162 @@ test('일정 변경을 요청하고 승인하거나 거절한다', { skip }, asy
   await api(teacher, 'PUT', `/lessons/${ids[2]}/canceled`, { canceled: true });
   assert.equal((await see(student, 2)).pending, false);
   assert.equal((await ask(student, 2)).status, 409);
+});
+
+// 파일 하나를 올리고 번호를 돌려받는다.
+async function upload(user, path, name, content = 'photo') {
+  const res = await fetch(`${url}/api${path}?name=${encodeURIComponent(name)}`, {
+    method: 'POST', headers: { cookie: user.cookie, 'content-type': 'application/octet-stream' }, body: content,
+  });
+  return { status: res.status, data: await res.json() };
+}
+const open = (user, id) => fetch(`${url}/api/files/${id}`, { headers: { cookie: user.cookie } });
+const noticesOf = async (user) => (await api(user, 'GET', '/notifications')).data.map((n) => n.title);
+
+test('과제를 내고, 제출하고, 확인한다', { skip }, async () => {
+  const { teacher, student, parent, groupId, studentCode } = await makeClass('hw');
+  const friend = await signIn('hw-f', 'student', 'signup', '이서연');
+  const outsider = await signIn('hw-x', 'teacher');
+  const homework = { groupId, title: '삼각함수 12문제', description: '84쪽', date: '2090-01-14', time: '17:00' };
+
+  assert.equal((await api(student, 'POST', '/homeworks', homework)).status, 403);
+  assert.equal((await api(outsider, 'POST', '/homeworks', homework)).status, 404);
+  for (const change of [{ title: '' }, { date: '2020-01-01' }, { time: 'x' }]) {
+    assert.equal((await api(teacher, 'POST', '/homeworks', { ...homework, ...change })).status, 400);
+  }
+  const { id } = (await api(teacher, 'POST', '/homeworks', homework)).data;
+  assert.equal((await noticesOf(student))[0], '새 과제가 올라왔어요');
+  assert.equal((await noticesOf(parent))[0], '새 과제가 올라왔어요');
+  // 나중에 온 학생도 마감 전 과제를 받는다
+  await api(friend, 'POST', `/invites/${studentCode}/join`);
+  assert.equal((await api(teacher, 'GET', '/homeworks')).data[0].students.length, 2);
+
+  const guide = await upload(teacher, `/homeworks/${id}/files`, '교재.pdf');
+  assert.equal((await api(teacher, 'PUT', `/homeworks/${id}`, { ...homework, title: '12문제', fileIds: [guide.data.id] })).status, 200);
+  assert.equal((await open(parent, guide.data.id)).status, 200);
+  assert.equal((await open(outsider, guide.data.id)).status, 404);
+
+  // 제출하기를 누르기 전에는 선생님에게 파일이 보이지 않는다
+  const path = `/homeworks/${id}/submission`;
+  const see = async (user) => (await api(user, 'GET', `/homeworks/${id}`)).data.students[0];
+  assert.equal((await upload(student, `${path}/files`, 'bad.html')).status, 400);
+  assert.equal((await upload(parent, `${path}/files`, 'a.jpg')).status, 403);
+  assert.equal((await upload(student, `${path}/files`, 'big.jpg', Buffer.alloc(10 * 1024 * 1024 + 1))).status, 413);
+  const first = (await upload(student, `${path}/files`, '숙제 1.jpg')).data.id;
+  const second = (await upload(student, `${path}/files`, '숙제 2.jpg')).data.id;
+  assert.deepEqual((await see(teacher)).files, []);
+  assert.equal((await api(student, 'POST', path, { fileIds: [] })).status, 400);
+  assert.equal((await api(student, 'POST', path, { fileIds: [guide.data.id] })).status, 404);
+  assert.equal((await api(student, 'POST', path, { fileIds: [second], memo: '9번 확인 부탁드려요' })).status, 200);
+  const sent = await see(teacher);
+  assert.deepEqual([sent.status, sent.memo, sent.files], ['submitted', '9번 확인 부탁드려요', [{ id: second, name: '숙제 2.jpg', image: true }]]);
+  assert.equal((await open(teacher, first)).status, 404); // 고르지 않은 파일은 지워진다
+  const file = await open(parent, second);
+  assert.equal(file.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await file.text(), 'photo');
+
+  // 다른 학생은 친구의 제출물을 볼 수 없다
+  assert.equal((await open(friend, second)).status, 404);
+  assert.deepEqual((await api(friend, 'GET', `/homeworks/${id}`)).data.students.map((s) => s.name), ['이서연']);
+
+  const review = `/homeworks/${id}/students/${sent.id}/review`;
+  assert.equal((await api(student, 'POST', review, { status: 'confirmed' })).status, 403);
+  assert.equal((await api(outsider, 'POST', review, { status: 'confirmed' })).status, 404);
+  assert.equal((await api(teacher, 'POST', review, { status: 'redo' })).status, 400);
+  await api(teacher, 'POST', review, { status: 'redo', redoNote: '3번 다시' });
+  assert.equal((await see(student)).redoNote, '3번 다시');
+  assert.equal((await noticesOf(student))[0], '보완할 과제가 있어요');
+  await api(student, 'POST', path, { fileIds: [second], memo: '고쳤어요' });
+  await api(teacher, 'POST', review, { status: 'confirmed' });
+  assert.equal((await api(student, 'POST', path, { fileIds: [second] })).status, 409);
+  assert.equal((await see(parent)).status, 'confirmed');
+
+  await api(teacher, 'DELETE', `/homeworks/${id}`);
+  assert.deepEqual((await api(student, 'GET', '/homeworks')).data, []);
+  assert.equal((await open(student, second)).status, 404);
+});
+
+test('진도는 그룹 전체나 학생마다 표시한다', { skip }, async () => {
+  const { teacher, student, parent, groupId, studentCode } = await makeClass('pro');
+  const friend = await signIn('pro-f', 'student', 'signup', '이서연');
+  const outsider = await signIn('pro-x', 'teacher');
+  await api(friend, 'POST', `/invites/${studentCode}/join`);
+  const save = (user, units) => api(user, 'PUT', `/progress/${groupId}/units`, { units });
+  const see = async (user) => (await api(user, 'GET', '/progress')).data[0];
+
+  assert.equal((await save(student, [{ title: '지수' }])).status, 403);
+  assert.equal((await save(outsider, [{ title: '지수' }])).status, 404);
+  assert.equal((await save(teacher, [{ title: ' ' }])).status, 400);
+  await save(teacher, [{ title: '지수' }, { title: '로그' }, { title: '수열' }]);
+  const [a, b, c] = (await see(teacher)).units;
+
+  assert.equal((await api(student, 'PUT', `/progress/units/${a.id}`, { done: true })).status, 403);
+  assert.equal((await api(outsider, 'PUT', `/progress/units/${a.id}`, { done: true })).status, 404);
+  await api(teacher, 'PUT', `/progress/units/${a.id}`, { done: true });
+  const me = (await see(student)).students[0].id;
+  await api(teacher, 'PUT', `/progress/units/${b.id}`, { done: true, studentId: me });
+  assert.deepEqual((await see(teacher)).students.map((s) => s.done.length), [2, 1]);
+  assert.deepEqual((await see(parent)).students.map((s) => s.name), ['김민수']);
+  await api(teacher, 'PUT', `/progress/units/${a.id}`, { done: false, studentId: me });
+
+  // 순서와 이름을 바꿔도 완료 표시는 남고, 뺀 단원은 사라진다
+  await save(teacher, [{ id: b.id, title: '로그함수' }, { id: a.id, title: '지수' }, { title: '극한' }]);
+  const after = await see(student);
+  assert.deepEqual(after.units.map((u) => u.title), ['로그함수', '지수', '극한']);
+  assert.deepEqual(after.students[0].done, [b.id]);
+  assert.equal(after.units.some((u) => u.id === c.id), false);
+});
+
+test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간다', { skip }, async () => {
+  const { teacher, student, parent, groupId, studentCode } = await makeClass('fb');
+  const outsider = await signIn('fb-x', 'teacher');
+  const friend = await signIn('fb-f', 'student', 'signup', '이서연');
+  const friendParent = await signIn('fb-fp', 'parent', 'signup', '이부모');
+  await api(friend, 'POST', `/invites/${studentCode}/join`);
+  const [group] = (await api(teacher, 'GET', '/groups')).data;
+  await api(friendParent, 'POST', `/invites/${group.students[1].parentCode.code}/join`);
+  const studentId = group.students[0].id;
+  const target = { groupId, studentId };
+
+  // 요청
+  assert.equal((await api(student, 'POST', '/feedbacks/requests', target)).status, 403);
+  assert.equal((await api(friendParent, 'POST', '/feedbacks/requests', target)).status, 404);
+  assert.equal((await api(parent, 'POST', '/feedbacks/requests', target)).status, 201);
+  assert.equal((await api(parent, 'POST', '/feedbacks/requests', target)).status, 409);
+  assert.equal((await noticesOf(teacher))[0], '김현정 학부모가 피드백을 요청했어요');
+  assert.equal((await api(teacher, 'GET', '/me')).data.unread, true);
+  const [latest] = (await api(teacher, 'GET', '/notifications')).data;
+  await api(teacher, 'POST', '/notifications/read', { lastId: latest.id });
+  assert.equal((await api(teacher, 'GET', '/me')).data.unread, false);
+
+  // 답
+  const feedback = { ...target, title: '단원 시작', body: '주기를 잘 이해했어요.' };
+  assert.equal((await api(outsider, 'POST', '/feedbacks', feedback)).status, 404);
+  assert.equal((await api(parent, 'POST', '/feedbacks', feedback)).status, 403);
+  const { id } = (await api(teacher, 'POST', '/feedbacks', feedback)).data;
+  const seen = (await api(parent, 'GET', '/feedbacks')).data;
+  assert.equal(seen.feedbacks[0].body, '주기를 잘 이해했어요.');
+  assert.equal(seen.children[0].requested, false);
+  assert.equal((await noticesOf(parent))[0], '새 피드백이 도착했어요');
+
+  // 학생과 다른 학부모에게는 내용도 알림도 가지 않는다
+  assert.equal((await api(student, 'GET', '/feedbacks')).status, 403);
+  assert.equal((await noticesOf(student)).some((title) => title.includes('피드백')), false);
+  assert.deepEqual((await api(friendParent, 'GET', '/feedbacks')).data.feedbacks, []);
+
+  assert.equal((await api(outsider, 'PUT', `/feedbacks/${id}`, feedback)).status, 404);
+  await api(teacher, 'PUT', `/feedbacks/${id}`, { ...feedback, title: '고친 제목' });
+  assert.equal((await api(parent, 'GET', '/feedbacks')).data.feedbacks[0].title, '고친 제목');
+  await api(teacher, 'DELETE', `/feedbacks/${id}`);
+  assert.deepEqual((await api(parent, 'GET', '/feedbacks')).data.feedbacks, []);
+});
+
+test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
+  const before = await db.query('SELECT count(*) FROM files');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL;');
+  await updateDb(db);
+  await updateDb(db); // 두 번 실행해도 괜찮다
+  const { rows } = await db.query(`SELECT is_nullable FROM information_schema.columns WHERE table_name = 'files' AND column_name IN ('content', 'storage_path')`);
+  assert.deepEqual(rows.map((r) => r.is_nullable), ['YES', 'YES']);
+  assert.deepEqual((await db.query('SELECT count(*) FROM files')).rows, before.rows);
 });

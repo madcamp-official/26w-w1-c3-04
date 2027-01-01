@@ -172,13 +172,14 @@ CREATE TABLE submissions (
   UNIQUE (homework_id, student_id)
 );
 
--- 첨부 파일 (파일 자체는 저장소에, 여기에는 위치만)
+-- 첨부 파일
 CREATE TABLE files (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   homework_id   bigint REFERENCES homeworks(id),   -- 선생님의 참고 파일
   submission_id bigint REFERENCES submissions(id), -- 학생의 제출 파일
   file_name     varchar(255) NOT NULL,
-  storage_path  text NOT NULL,
+  content       bytea,                             -- 파일 내용
+  storage_path  text,                              -- 나중에 파일을 다른 저장소로 옮기면 그 위치
   size_bytes    integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760), -- 10MB
   created_at    timestamptz NOT NULL DEFAULT now(),
   CHECK (num_nonnulls(homework_id, submission_id) = 1)

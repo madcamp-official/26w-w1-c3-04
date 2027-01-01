@@ -1,12 +1,15 @@
 // 수업 상세. 교사는 고치고, 학생과 학부모는 보기만 한다.
 import { api, ask, h, run, saveOrAsk, startPage } from './common.js';
 import { dateText } from './dates.js';
+import { lessonCards } from './study.js';
 import { field, placeButton, placeFields, readPlaceFields, timeRange } from './schedule.js';
 
 const id = new URLSearchParams(location.search).get('id');
 const box = document.querySelector('#lesson');
 let me;
 let lesson;
+let progress;
+let homeworks;
 
 const button = (label, onclick, kind = 'light') => h('button', { type: 'button', class: `button ${kind}`, onclick }, label);
 
@@ -72,8 +75,9 @@ const readCard = (title, text, small) => h('section', { class: 'card' },
   h('h2', {}, title), h('p', { class: 'note' }, text), small ? h('p', { class: 'sub' }, small) : null);
 
 function draw() {
+  const cards = lessonCards(progress, homeworks, me.role === 'teacher');
   if (me.role !== 'teacher') {
-    box.replaceChildren(timeCard(), h('div', { class: 'stack' },
+    box.replaceChildren(h('div', { class: 'stack' }, timeCard(), cards), h('div', { class: 'stack' },
       lesson.sharedNote ? readCard('수업 내용', lesson.sharedNote) : null,
       lesson.previous ? readCard('지난 수업 내용', lesson.previous.note, `${dateText(lesson.previous.date)} 수업`) : null,
       !lesson.sharedNote && !lesson.previous ? readCard('수업 내용', '아직 선생님이 쓴 내용이 없어요.') : null));
@@ -94,13 +98,19 @@ function draw() {
   noteCard('수업 내용', '학생과 학부모에게 보여요', { name: 'sharedNote', maxlength: 1000 }, lesson.sharedNote),
   noteCard('비공개 메모', '선생님만 볼 수 있어요', { name: 'memo', maxlength: 2000, class: 'memo' }, lesson.memo),
   h('button', { type: 'submit', class: 'button white big' }, '내용 저장하기'));
-  box.replaceChildren(timeCard(), form);
+  box.replaceChildren(h('div', { class: 'stack' }, timeCard(), cards), form);
+  document.querySelector('#actions').replaceChildren(
+    h('a', { class: 'button gray', href: `/homework-edit?groupId=${lesson.groupId}` }, '과제 설정'),
+    h('a', { class: 'button gray', href: `/feedback?groupId=${lesson.groupId}` }, '피드백 쓰기'));
 }
 
 // 시간이나 상태를 바꾼 뒤에 다시 불러온다. 쓰고 있던 수업 내용은 그대로 둔다.
 async function load() {
   const typed = box.querySelector('form') && Object.fromEntries(new FormData(box.querySelector('form')));
-  lesson = { ...await api('GET', `/lessons/${id}`), ...typed };
+  const [found, allProgress, allHomeworks] = await Promise.all([api('GET', `/lessons/${id}`), api('GET', '/progress'), api('GET', '/homeworks')]);
+  lesson = { ...found, ...typed };
+  progress = allProgress.find((group) => group.groupId === lesson.groupId);
+  homeworks = allHomeworks;
   const one = lesson.students?.length === 1 ? lesson.students[0] : null;
   document.querySelector('h1').textContent = `${lesson.name} · ${one ?? dateText(lesson.date)}`;
   document.querySelector('.back').href = `/calendar?date=${lesson.date}`;

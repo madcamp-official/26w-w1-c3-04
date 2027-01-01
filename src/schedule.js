@@ -13,13 +13,16 @@ const LESSONS = `
   SELECT l.id, l.group_id AS "groupId", g.name, g.color, l.status,
          ${dateSql('l.starts_at')} AS date, ${timeSql('l.starts_at')} AS start, ${timeSql('l.ends_at')} AS "end",
          l.starts_at <= now() AS started, l.ends_at <= now() AS ended,
-         l.repeat_id IS NOT NULL AS repeats,
+         l.repeat_id IS NOT NULL AS repeats, l.shared_note AS "sharedNote",
          CASE WHEN p.id IS NOT NULL THEN
            json_build_object('type', p.type, 'name', p.name, 'guide', p.guide, 'onlineUrl', p.online_url) END AS place,
          EXISTS (SELECT 1 FROM change_requests r WHERE r.lesson_id = l.id AND r.status = 'pending') AS pending
   FROM lessons l
   JOIN class_groups g ON g.id = l.group_id
   LEFT JOIN places p ON p.id = l.place_id`;
+
+// '2027-01-14' -> '1월 14일'
+export const shortDate = (date) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일`;
 
 export async function listLessons(db, userId, from, to) {
   const { rows } = await db.query(

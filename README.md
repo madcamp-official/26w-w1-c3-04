@@ -2,8 +2,8 @@
 
 교사, 학생, 학부모가 과외 일정, 과제, 진도, 피드백을 한곳에서 관리하는 웹 서비스입니다.
 
-> 지금 되는 것: Google 가입과 로그인, 초대 코드로 참여하기, 교사의 수업 그룹 관리, 캘린더와 수업 등록, 일정 변경 요청과 승인
-> 다음에 만들 것: 배포, 과제, 진도, 피드백, 알림, Google Calendar 동기화
+> 지금 되는 것: Google 가입과 로그인, 초대 코드로 참여하기, 교사의 수업 그룹 관리, 캘린더와 수업 등록, 일정 변경 요청과 승인, 과제와 파일 제출, 진도, 학부모 피드백, 알림
+> 다음에 만들 것: 프로필 설정, Google Calendar 동기화
 
 내 컴퓨터에서 켜 보려면 [실행 방법](#실행-방법)을 보세요.
 
@@ -101,6 +101,16 @@
 | lessons | 수업 한 번 (날짜, 시간, 장소, 수업 내용) |
 | lesson_private_memos | 선생님만 보는 비공개 메모 |
 | change_requests | 학생과 학부모의 일정 변경 요청 |
+| homeworks | 과제 |
+| submissions | 학생마다 하나씩 생기는 과제 제출 칸과 상태 |
+| files | 과제의 참고 파일과 제출 파일 (내용까지 저장) |
+| units | 그룹의 진도 단원 |
+| unit_progress | 학생마다 끝낸 단원 |
+| feedbacks | 학부모에게 보낸 피드백 |
+| feedback_requests | 학부모의 피드백 요청 |
+| notifications | 알림 |
+
+이미 만든 데이터베이스에 바뀐 점은 서버를 켤 때 [db/update.js](db/update.js)가 자동으로 적용합니다. 저장된 데이터는 지우지 않습니다.
 
 ---
 
@@ -111,7 +121,7 @@
 | GET | /api/health | 서버가 켜져 있는지 확인 | 없음 | `{ "ok": true }` | 필요 없음 |
 | GET | /auth/google | Google 로그인 시작 | 주소 뒤에 `mode`(signup, login), `role`, `name` | Google 화면으로 이동 | 필요 없음 |
 | GET | /auth/google/callback | Google에서 돌아오는 주소 | Google이 채움 | `/home` 또는 `/invite`로 이동 | 필요 없음 |
-| GET | /api/me | 내 정보 | 없음 | `{ name, role, email, photoUrl }` | 로그인 |
+| GET | /api/me | 내 정보 | 없음 | `{ name, role, email, photoUrl, unread }` (`unread`는 새 알림이 있는지) | 로그인 |
 | POST | /api/logout | 로그아웃 | 없음 | `{ ok }` | 필요 없음 |
 | GET | /api/groups | 내 수업 그룹 목록. 교사에게는 학생 명단과 초대 코드도 줌 | 없음 | 그룹 목록 | 로그인 |
 | POST | /api/groups | 그룹 만들기 | `{ name, subject, color, times, place }` | `{ id, studentCode }` | 교사 |
@@ -134,6 +144,28 @@
 | POST | /api/requests/:id/approve | 승인. 시간을 보내면 그 시간으로 승인 | `{}` 또는 `{ date, start, end, force }` | `{ ok }` | 만든 교사 |
 | POST | /api/requests/:id/reject | 거절 | `{ reason }` | `{ ok }` | 만든 교사 |
 | POST | /api/requests/:id/cancel | 보낸 요청 취소 | 없음 | `{ ok }` | 보낸 사람 |
+| GET | /api/homeworks | 과제 목록. 학생은 본인, 학부모는 자녀의 상태만 들어 있음 | 없음 | 과제 목록 | 로그인 |
+| GET | /api/homeworks/:id | 과제 상세와 파일 목록 | 없음 | 과제 | 그룹에 참여한 사람 |
+| POST | /api/homeworks | 과제 내기 | `{ groupId, title, description, date, time }` | `{ id }` | 만든 교사 |
+| PUT | /api/homeworks/:id | 과제 고치기 | `{ title, description, date, time, fileIds }` | `{ ok }` | 만든 교사 |
+| DELETE | /api/homeworks/:id | 과제 지우기 | 없음 | `{ ok }` | 만든 교사 |
+| POST | /api/homeworks/:id/files | 참고 파일 올리기 | 주소 뒤에 `name`, 본문은 파일 | `{ id }` | 만든 교사 |
+| POST | /api/homeworks/:id/submission/files | 제출할 파일 올리기 | 주소 뒤에 `name`, 본문은 파일 | `{ id }` | 과제를 받은 학생 |
+| POST | /api/homeworks/:id/submission | 제출하기, 다시 제출하기 | `{ memo, fileIds }` | `{ ok }` | 과제를 받은 학생 |
+| POST | /api/homeworks/:id/students/:studentId/review | 확인 완료 또는 보완 요청 | `{ status, redoNote }` (`status`는 confirmed, redo) | `{ ok }` | 만든 교사 |
+| GET | /api/files/:id | 파일 보기 | 없음 | 파일 | 교사, 과제를 받은 학생과 학부모 |
+| GET | /api/progress | 그룹마다 단원과 학생이 끝낸 단원 | 없음 | 진도 목록 | 로그인 |
+| PUT | /api/progress/:groupId/units | 단원 추가, 이름과 순서 바꾸기, 지우기 | `{ units: [{ id, title }] }` (새 단원은 `id` 없이) | `{ ok }` | 만든 교사 |
+| PUT | /api/progress/units/:unitId | 단원 완료 표시. `studentId`가 없으면 모든 학생 | `{ done, studentId }` | `{ ok }` | 만든 교사 |
+| GET | /api/feedbacks | 피드백 목록과 학생(자녀)별 요청 상태 | 없음 | `{ feedbacks, children }` | 교사, 학부모 |
+| POST | /api/feedbacks | 피드백 보내기 | `{ groupId, studentId, title, body }` | `{ id }` | 만든 교사 |
+| PUT | /api/feedbacks/:id | 피드백 고치기 | `{ title, body }` | `{ ok }` | 만든 교사 |
+| DELETE | /api/feedbacks/:id | 피드백 지우기 | 없음 | `{ ok }` | 만든 교사 |
+| POST | /api/feedbacks/requests | 피드백 요청 | `{ groupId, studentId }` | `{ ok }` | 학부모 |
+| GET | /api/notifications | 최근 알림 50개 | 없음 | 알림 목록 | 로그인 |
+| POST | /api/notifications/read | `lastId`까지 읽은 것으로 표시 | `{ lastId }` | `{ ok }` | 로그인 |
+
+파일은 사진, PDF, 한글, 워드만 되고 하나에 10MB, 과제마다 5개까지입니다. 올린 파일은 `fileIds`에 넣어 저장하거나 제출해야 남습니다.
 
 `times`는 `[{ "weekday": 2, "start": "17:00", "end": "18:30" }]` 모양이고 1이 월요일, 7이 일요일입니다. `place`는 `{ "type": "offline", "name": "한빛 스터디카페 2층" }` 모양이며 비워 둘 수 있습니다. 날짜는 `"2027-01-20"`, 시간은 `"16:00"` 모양이고 모두 한국 시간입니다.
 
@@ -151,6 +183,7 @@
 | 404 | 없는 주소, 그룹, 코드 (남의 그룹도 포함) |
 | 409 | 다른 수업과 겹치거나 이미 처리된 요청 |
 | 410 | 기간이 지난 초대 코드 |
+| 413 | 파일이 10MB보다 큼 |
 | 429 | 초대 코드를 10번 틀림 (10분 뒤 다시 가능) |
 | 500 | 서버 문제 |
 
@@ -210,9 +243,9 @@ npm run dev
 |---|---|
 | `server.js` | 서버를 켭니다 |
 | `app.js` | 주소마다 무엇을 보내 줄지 정합니다 |
-| `src/` | 로그인, 수업 그룹, 초대 코드, 수업 일정, 변경 요청 기능 |
+| `src/` | 로그인, 수업 그룹, 초대 코드, 수업 일정, 변경 요청, 과제, 진도, 피드백, 알림 기능 |
 | `public/` | 브라우저가 받는 화면 (HTML, CSS, JavaScript, 아이콘) |
-| `db/` | 데이터베이스 테이블과 예시 데이터 |
+| `db/` | 데이터베이스 테이블, 예시 데이터, 이미 만든 데이터베이스를 고치는 코드 |
 | `docs/setup.md` | 데이터베이스와 Google 로그인 설정 방법 |
 | `test/` | 자동 확인 코드 |
 

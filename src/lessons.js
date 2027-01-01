@@ -3,9 +3,11 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { requireRole } from './auth.js';
 import { UserError } from './errors.js';
+import { parentIds, studentIds } from './family.js';
 import { koreaTime, optionalText, readDate, readId, readPeriod, readPlace } from './input.js';
+import { notify } from './notifications.js';
 import {
-  checkConflict, findBusy, findGroup, findLesson, findOrAddPlace, findPeople, listLessons, lockTeacher, overlaps,
+  checkConflict, findBusy, findGroup, findLesson, findOrAddPlace, findPeople, listLessons, lockTeacher, overlaps, shortDate,
 } from './schedule.js';
 
 const MINUTE = 60 * 1000;
@@ -23,6 +25,13 @@ async function closeRequests(tx, id, reason) {
      WHERE lesson_id = $1 AND status = 'pending'`,
     [id, reason],
   );
+}
+
+// 그룹의 학생과 학부모 모두에게 일정 알림을 보낸다.
+async function tellFamilies(tx, lesson, title) {
+  await notify(tx, [...await studentIds(tx, lesson.groupId), ...await parentIds(tx, lesson.groupId)], {
+    type: 'schedule', title, body: `${lesson.name} ${shortDate(lesson.date)} ${lesson.start} 수업`, link: `/lesson?id=${lesson.id}`,
+  });
 }
 
 const toTime = (date) => date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' });
@@ -87,7 +96,7 @@ export function lessonRoutes({ db }) {
   router.get('/:id', anyone, async (req, res) => {
     const lesson = await findLesson(db, req.user.id, lessonId(req));
     const { rows } = await db.query(
-      `SELECT l.shared_note,
+      `SELECT
          (SELECT json_build_object('date', to_char(b.starts_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD'), 'note', b.shared_note)
             FROM lessons b WHERE b.group_id = l.group_id AND b.starts_at < l.starts_at
              AND b.shared_note IS NOT NULL AND b.status <> 'canceled'
@@ -95,7 +104,7 @@ export function lessonRoutes({ db }) {
        FROM lessons l WHERE l.id = $1`,
       [lesson.id],
     );
-    const detail = { ...lesson, sharedNote: rows[0]?.shared_note ?? '', previous: rows[0]?.previous ?? null };
+    const detail = { ...lesson, sharedNote: lesson.sharedNote ?? '', previous: rows[0]?.previous ?? null };
     if (req.user.role === 'teacher') {
       const memo = await db.query('SELECT memo FROM lesson_private_memos WHERE lesson_id = $1', [lesson.id]);
       detail.memo = memo.rows[0]?.memo ?? '';
@@ -148,6 +157,7 @@ export function lessonRoutes({ db }) {
       lesson.id, period.start, period.end, await findOrAddPlace(tx, lesson.groupId, place),
     ]);
     await closeRequests(tx, lesson.id, '선생님이 일정을 직접 바꿨어요.');
+    await tellFamilies(tx, lesson, `수업이 ${shortDate(req.body.date)} ${req.body.start}로 바뀌었어요`);
   }));
 
   // 수업 내용(모두 봄)과 비공개 메모(교사만 봄) 저장
@@ -173,6 +183,7 @@ export function lessonRoutes({ db }) {
     if (canceled) await closeRequests(tx, lesson.id, '휴강한 수업이에요.');
     else if (req.body.force !== true) await checkConflict(tx, lesson.groupId, [readPeriod(lesson)], lesson.id);
     await tx.query('UPDATE lessons SET status = $2, updated_at = now() WHERE id = $1', [lesson.id, canceled ? 'canceled' : 'scheduled']);
+    await tellFamilies(tx, lesson, canceled ? '수업이 휴강됐어요' : '휴강했던 수업을 다시 해요');
   }));
 
   // 잘못 등록한 수업 지우기. ?following=1 이면 함께 반복으로 만든 이후 수업도 지운다.

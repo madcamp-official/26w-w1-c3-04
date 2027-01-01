@@ -3,6 +3,7 @@ import express from 'express';
 import { requireRole } from './auth.js';
 import { renewCode } from './codes.js';
 import { UserError } from './errors.js';
+import { notify } from './notifications.js';
 
 const MAX_MISSES = 10;
 const WAIT = 10 * 60 * 1000;
@@ -20,7 +21,7 @@ export function inviteRoutes({ db }) {
     // FOR UPDATE OF g: 교사가 그룹을 고치는 일과 겹치지 않게 순서를 세운다.
     const { rows } = await tx.query(
       `SELECT i.role, i.student_id, i.expires_at <= now() AS expired,
-              g.id, g.name, g.subject, g.color, t.name AS teacher, c.name AS child
+              g.id, g.name, g.teacher_id, g.subject, g.color, t.name AS teacher, c.name AS child
        FROM invite_codes i
        JOIN class_groups g ON g.id = i.group_id
        JOIN users t ON t.id = g.teacher_id
@@ -67,7 +68,21 @@ export function inviteRoutes({ db }) {
         [invite.id, req.user.id],
       );
       // 학생이 새로 들어오면 그 학생의 학부모 코드를 만든다.
-      if (invite.role === 'student' && joined.rowCount) await renewCode(tx, invite, req.user.id);
+      if (invite.role === 'student' && joined.rowCount) {
+        await renewCode(tx, invite, req.user.id);
+        // 아직 마감 전인 과제는 새로 온 학생도 받는다.
+        await tx.query(
+          `INSERT INTO submissions (homework_id, student_id)
+           SELECT id, $2 FROM homeworks WHERE group_id = $1 AND deleted_at IS NULL AND due_at > now()
+           ON CONFLICT DO NOTHING`,
+          [invite.id, req.user.id],
+        );
+      }
+      if (joined.rowCount) {
+        await notify(tx, [invite.teacher_id], {
+          type: 'group', title: `${req.user.name} ${invite.role === 'student' ? '학생이' : '학부모가'} ${invite.name}에 참여했어요`, link: '/groups',
+        });
+      }
     });
     res.json({ ok: true });
   });
