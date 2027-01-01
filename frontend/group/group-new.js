@@ -1,0 +1,18 @@
+import { api, copyButton, h, run, startPage } from '../common/common.js';
+import { groupFields, readGroupForm } from './group-form.js';
+
+const form = document.querySelector('form');
+const submit = document.querySelector('#submit');
+form.append(...groupFields());
+run(null, () => startPage('수업 그룹', { only: ['teacher'] }));
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  run(submit, async () => {
+    const { studentCode } = await api('POST', '/groups', readGroupForm(form));
+    document.querySelector('#student-code').replaceChildren(
+      h('span', { class: 'code big grow' }, studentCode), copyButton(studentCode, ''));
+    form.inert = true; // 만든 뒤에는 이 화면에서 더 고치지 않는다
+    submit.replaceWith(h('a', { class: 'button big', href: '/groups' }, '수업 그룹 보기'));
+  });
+});
