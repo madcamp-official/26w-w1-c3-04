@@ -1,0 +1,107 @@
+// 프로필 설정. 이름, 연락처, 사진, 알림 설정을 보고 바꾼다. 역할, 가입일, Google 계정은 바꿀 수 없다.
+import express from 'express';
+import { requireRole } from './auth.js';
+import { UserError } from '../common/errors.js';
+import { optionalText, text } from '../common/input.js';
+import { CAN_SEE, dateSql } from '../schedule/schedule.js';
+
+const readPhoto = express.raw({ type: 'application/octet-stream', limit: '5mb' });
+
+// 파일의 첫 부분을 보고 진짜 사진인지 확인한다. 이름만 .jpg인 다른 파일은 받지 않는다.
+function photoType(body) {
+  if (!Buffer.isBuffer(body)) return null;
+  if (body.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
+  if (body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  return null;
+}
+
+// 역할마다 다르게 보여 주는 정보 세 가지
+async function findInfo(db, { id, role }) {
+  const mine = `class_groups g WHERE ${CAN_SEE}`;
+  const sql = role === 'teacher'
+    ? `SELECT (SELECT count(*) FROM ${mine}) || '개' AS a,
+         (SELECT count(DISTINCT u.id) FROM group_members m JOIN users u ON u.id = m.user_id AND u.role = 'student'
+            JOIN class_groups g ON g.id = m.group_id WHERE m.revoked_at IS NULL AND ${CAN_SEE}) || '명' AS b,
+         (SELECT count(*) FROM lessons l JOIN class_groups g ON g.id = l.group_id WHERE ${CAN_SEE} AND l.status <> 'canceled'
+            AND date_trunc('month', l.starts_at AT TIME ZONE 'Asia/Seoul') = date_trunc('month', now() AT TIME ZONE 'Asia/Seoul')) || '회' AS c`
+    : `SELECT (SELECT string_agg(g.name, ', ' ORDER BY g.id) FROM ${mine}) AS groups,
+         (SELECT string_agg(DISTINCT t.name, ', ') FROM class_groups g JOIN users t ON t.id = g.teacher_id WHERE ${CAN_SEE}) AS teachers,
+         (SELECT string_agg(u.name, ', ' ORDER BY u.id) FROM parent_children pc
+            JOIN users u ON u.id = CASE WHEN pc.parent_id = $1 THEN pc.student_id ELSE pc.parent_id END
+            WHERE $1 IN (pc.parent_id, pc.student_id)) AS family`;
+  const { rows: [row] } = await db.query(sql, [id]);
+  const none = '아직 없어요';
+  if (role === 'teacher') return [['수업 그룹', row.a], ['학생', row.b], ['이번 달 수업', row.c]];
+  if (role === 'student') return [['수업 그룹', row.groups ?? none], ['선생님', row.teachers ?? none], ['연결된 학부모', row.family ?? none]];
+  return [['자녀', row.family ?? none], ['수업 그룹', row.groups ?? none], ['선생님', row.teachers ?? none]];
+}
+
+export function profileRoutes({ db }) {
+  const router = express.Router();
+  router.use(requireRole('teacher', 'student', 'parent'));
+
+  router.get('/', async (req, res) => {
+    const { rows: [user] } = await db.query(
+      `SELECT name, role, email, phone, photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
+              json_build_object('schedule', notify_schedule, 'homework', notify_homework, 'feedback', notify_feedback) AS notify
+       FROM users WHERE id = $1`,
+      [req.user.id],
+    );
+    // 학생에게는 피드백이 있다는 것도 알리지 않는다.
+    if (user.role === 'student') delete user.notify.feedback;
+    res.json({ ...user, info: await findInfo(db, req.user) });
+  });
+
+  router.put('/', async (req, res) => {
+    const name = text(req.body?.name, '이름', 30);
+    const phone = optionalText(req.body.phone, '연락처', 20);
+    if (phone && !/^\+?[\d -]{8,20}$/.test(phone)) throw new UserError(400, '연락처는 숫자와 - 로 써 주세요.');
+    await db.query('UPDATE users SET name = $2, phone = $3 WHERE id = $1', [req.user.id, name, phone]);
+    res.json({ ok: true });
+  });
+
+  // 알림 켜고 끄기. 보낸 것만 바뀐다. 예: { homework: false }
+  router.put('/notify', async (req, res) => {
+    const pick = (key) => (typeof req.body?.[key] === 'boolean' ? req.body[key] : null);
+    await db.query(
+      `UPDATE users SET notify_schedule = coalesce($2, notify_schedule), notify_homework = coalesce($3, notify_homework),
+         notify_feedback = coalesce($4, notify_feedback) WHERE id = $1`,
+      [req.user.id, pick('schedule'), pick('homework'), pick('feedback')],
+    );
+    res.json({ ok: true });
+  });
+
+  // 사진은 본인만 볼 수 있다.
+  router.get('/photo', async (req, res) => {
+    const { rows } = await db.query('SELECT type, content FROM profile_photos WHERE user_id = $1', [req.user.id]);
+    if (!rows[0]) throw new UserError(404, '올린 사진이 없어요.');
+    res.set({ 'content-type': rows[0].type, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=86400' });
+    res.send(rows[0].content);
+  });
+
+  router.put('/photo', readPhoto, async (req, res) => {
+    const type = photoType(req.body);
+    if (!type) throw new UserError(400, 'JPG나 PNG 사진만 올릴 수 있어요.');
+    const photoUrl = `/api/profile/photo?v=${Date.now()}`; // 주소가 바뀌어야 브라우저가 새 사진을 받는다
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO profile_photos (user_id, type, content) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE SET type = excluded.type, content = excluded.content, updated_at = now()`,
+        [req.user.id, type, req.body],
+      );
+      await tx.query('UPDATE users SET photo_url = $2 WHERE id = $1', [req.user.id, photoUrl]);
+    });
+    res.json({ photoUrl });
+  });
+
+  // 기본 이미지(이름 글자)로 바꾸기
+  router.delete('/photo', async (req, res) => {
+    await db.transaction(async (tx) => {
+      await tx.query('DELETE FROM profile_photos WHERE user_id = $1', [req.user.id]);
+      await tx.query('UPDATE users SET photo_url = NULL WHERE id = $1', [req.user.id]);
+    });
+    res.json({ ok: true });
+  });
+
+  return router;
+}

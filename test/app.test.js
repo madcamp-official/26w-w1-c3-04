@@ -3,11 +3,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createApp } from '../app.js';
-import { calendarsToRead, formatGoogleEventForUi, lessonToGoogleEvent, parseGoogleEventPeriod, subtractInterval } from '../src/calendar.js';
-import { createCipher } from '../src/crypto.js';
-import { createDb } from '../src/db.js';
-import { updateDb } from '../db/update.js';
+import { createApp } from '../backend/app.js';
+import { calendarsToRead, formatGoogleEventForUi, lessonToGoogleEvent, parseGoogleEventPeriod, subtractInterval } from '../backend/schedule/calendar.js';
+import { createCipher } from '../backend/common/crypto.js';
+import { createDb } from '../backend/common/db.js';
+import { updateDb } from '../database/update.js';
 
 const testUrl = process.env.TEST_DATABASE_URL;
 if (testUrl && !new URL(testUrl).pathname.endsWith('_test')) {
@@ -92,7 +92,7 @@ before(async () => {
   if (testUrl) {
     db = createDb(testUrl);
     await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    await db.query(await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8'));
+    await db.query(await readFile(new URL('../database/schema.sql', import.meta.url), 'utf8'));
   }
   server = createApp({ db, google, calendarClient, cipher, baseUrl: 'http://localhost' }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));

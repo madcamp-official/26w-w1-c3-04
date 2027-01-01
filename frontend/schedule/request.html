@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>일정 변경 요청 | TutorLog</title>
+  <link rel="icon" href="/common/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/common/style.css">
+  <script src="/schedule/request.js" type="module"></script>
+</head>
+<body>
+  <div class="layout">
+    <nav class="sidebar" aria-label="주 메뉴"></nav>
+    <main>
+      <header class="page-head">
+        <img src="/common/icons/icon.svg" alt="">
+        <div>
+          <h1>일정 변경 요청</h1>
+        </div>
+      </header>
+      <p class="message" role="status" hidden></p>
+      <div class="grid request">
+        <form id="form" class="card"></form>
+        <div class="stack">
+          <section id="offer-card" class="card" hidden>
+            <h2>선생님의 제안</h2>
+            <div id="offers" class="stack small"></div>
+          </section>
+          <section class="card">
+            <h2 id="sent-title">보낸 요청</h2>
+            <div id="sent" class="stack small"></div>
+          </section>
+          <section id="slot-card" class="card" hidden>
+            <h2>요청하고 싶은 시간</h2>
+            <div id="days" class="days"></div>
+            <h3 id="slot-date"></h3>
+            <div id="slots" class="slots"></div>
+            <p class="sub">고른 시간은 바꿀 일정에 들어가요.</p>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
