@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none" role="img" aria-label="과제 플래너 아이콘 (무채색)">
+  <!-- Flat solid matte charcoal squircle container (no gradient) -->
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="#18181B"/>
+
+  <!-- Pure white planner notebook page -->
+  <rect x="96" y="114" width="320" height="314" rx="32" fill="#FFFFFF"/>
+
+  <!-- Crisp charcoal ring cutouts -->
+  <g fill="#18181B">
+    <circle cx="166" cy="134" r="21"/>
+    <circle cx="256" cy="134" r="21"/>
+    <circle cx="346" cy="134" r="21"/>
+  </g>
+
+  <!-- Minimal light-gray top binding tabs -->
+  <g fill="#E4E4E7">
+    <rect x="155" y="84" width="22" height="58" rx="11"/>
+    <rect x="245" y="84" width="22" height="58" rx="11"/>
+    <rect x="335" y="84" width="22" height="58" rx="11"/>
+  </g>
+
+  <!-- Checklist Row 1 (Completed) -->
+  <path d="M138 214 L151 227 L176 200" stroke="#18181B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="200" y="206" width="174" height="16" rx="4" fill="#D4D4D8"/>
+
+  <!-- Checklist Row 2 (Completed) -->
+  <path d="M138 282 L151 295 L176 268" stroke="#18181B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="200" y="274" width="136" height="16" rx="4" fill="#D4D4D8"/>
+
+  <!-- Checklist Row 3 (Unchecked) -->
+  <rect x="138" y="336" width="36" height="36" rx="8" fill="none" stroke="#D4D4D8" stroke-width="6"/>
+  <rect x="200" y="346" width="76" height="16" rx="4" fill="#D4D4D8"/>
+
+  <!-- 45-degree flat monochrome geometric pencil -->
+  <g transform="translate(362 310) rotate(-45)">
+    <!-- Wood cone (light neutral gray) -->
+    <path d="M-92 0 L-56 -20 L-56 20 Z" fill="#E4E4E7"/>
+    <path d="M-92 0 L-56 0 L-56 20 Z" fill="#D4D4D8"/>
+    <!-- Graphite tip -->
+    <path d="M-92 0 L-72 -11 L-72 11 Z" fill="#27272A"/>
+
+    <!-- Pencil body (three crisp flat achromatic facets) -->
+    <rect x="-56" y="-20" width="114" height="11" fill="#52525B"/>
+    <rect x="-56" y="-9" width="114" height="18" fill="#3F3F46"/>
+    <rect x="-56" y="9" width="114" height="11" fill="#27272A"/>
+
+    <!-- Ferrule band -->
+    <rect x="58" y="-20" width="14" height="40" fill="#D4D4D8"/>
+    <rect x="58" y="4" width="14" height="16" fill="#BDBDC4"/>
+
+    <!-- Matte neutral-gray eraser -->
+    <path d="M72 -20 H88 C94.6 -20 100 -14.6 100 -8 V8 C100 14.6 94.6 20 88 20 H72 V-20 Z" fill="#A1A1AA"/>
+    <path d="M72 2 H100 V8 C100 14.6 94.6 20 88 20 H72 V2 Z" fill="#8C8C96"/>
+  </g>
+
+  <!-- Monochrome completion checkmark badge with crisp white outer ring -->
+  <circle cx="394" cy="402" r="54" fill="#FFFFFF"/>
+  <circle cx="394" cy="402" r="44" fill="#18181B"/>
+  <path d="M374 403 L388 417 L416 388" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
