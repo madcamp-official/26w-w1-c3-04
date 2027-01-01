@@ -113,6 +113,7 @@ a { color: inherit; }
 .google-button:hover { background: var(--tile); }
 
 .message { padding: 12px 16px; border-radius: 10px; background: #fef3c7; color: #8a3b06; }
+.message.ok { background: #dcfce7; color: #166534; }
 
 /* 화면이 좁을 때 (휴대폰) */
 @media (max-width: 960px) {
@@ -322,6 +323,22 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .lesson.past { border-color: var(--tile); background: var(--tile); color: var(--sub); }
 .lesson.canceled { border-color: #e9eaec; background: #e9eaec; color: var(--sub); }
 .lesson.canceled strong { text-decoration: line-through; }
+.lesson.google-event { border: 2px dashed #0284c7; background: #f0f9ff; color: #0c4a6e; }
+
+.google-sync-card { gap: 12px; padding: 18px 22px; }
+.sync-options { gap: 12px 20px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
+.sync-check { min-height: 36px; gap: 8px; }
+.sync-check input { width: 18px; height: 18px; }
+.sync-select { gap: 8px; }
+.sync-select select {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: 400 14px 'Noto Sans KR', sans-serif;
+}
 
 .legend { font-size: 14px; margin-right: 8px; }
 .scroll { overflow-x: auto; }

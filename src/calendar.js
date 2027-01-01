@@ -1,0 +1,645 @@
+// Google Calendar 연결과 양방향 동기화(TutorLog <-> Google Calendar)를 담당하는 파일.
+import express from 'express';
+import { randomBytes } from 'node:crypto';
+import { requireRole } from './auth.js';
+import { UserError } from './errors.js';
+import { GoogleApiError } from './google.js';
+import { koreaTime, readDate } from './input.js';
+import { CAN_SEE, lockTeacher } from './schedule.js';
+
+const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
+const SYNC_PAST_DAYS = 30;
+const SYNC_FUTURE_DAYS = 180;
+
+const randomText = () => randomBytes(32).toString('base64url');
+
+function readCookie(req, name) {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [key, value] = part.trim().split('=');
+    if (key === name) {
+      try { return decodeURIComponent(value); } catch { return undefined; }
+    }
+  }
+}
+
+const kstParts = (date) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type)?.value;
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    time: `${get('hour')}:${get('minute')}`,
+  };
+};
+
+// TutorLog 수업 1건을 Google Calendar 이벤트 JSON으로 바꾼다.
+export function lessonToGoogleEvent(lesson) {
+  const titlePrefix = '[TutorLog] ';
+  const canceledSuffix = lesson.status === 'canceled' ? ' (휴강)' : '';
+  const summary = `${titlePrefix}${lesson.groupName}${canceledSuffix}`;
+
+  const placeText = lesson.placeName
+    ? (lesson.placeType === 'online' && lesson.onlineUrl ? `${lesson.placeName} (${lesson.onlineUrl})` : lesson.placeName)
+    : '';
+  const lines = [
+    `과목: ${lesson.subject}`,
+    lesson.placeGuide ? `장소 안내: ${lesson.placeGuide}` : null,
+    lesson.sharedNote ? `수업 내용: ${lesson.sharedNote}` : null,
+    lesson.status === 'canceled' ? '상태: 휴강' : null,
+    `TutorLog 수업 #${lesson.id}`,
+  ].filter(Boolean);
+
+  return {
+    summary,
+    location: placeText || undefined,
+    description: lines.join('\n'),
+    start: { dateTime: new Date(lesson.startsAt).toISOString(), timeZone: 'Asia/Seoul' },
+    end: { dateTime: new Date(lesson.endsAt).toISOString(), timeZone: 'Asia/Seoul' },
+    extendedProperties: {
+      private: {
+        tutorlogLessonId: String(lesson.id),
+      },
+    },
+  };
+}
+
+// Google 이벤트의 시작·종료 시각을 검증해 Date 쌍으로 바꾼다. 종일 일정이거나 30분~12시간 밖이면 null.
+export function parseGoogleEventPeriod(event) {
+  const startIso = event?.start?.dateTime;
+  const endIso = event?.end?.dateTime;
+  if (!startIso || !endIso) return null;
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  const minutes = (end - start) / MINUTE;
+  if (minutes < 30 || minutes > 720) return null;
+  return { start, end };
+}
+
+// 특정 구간(subtract)을 제외하고 바쁜 시간 목록을 정리한다. (수업 이동 시 자기 자신의 Google 일정과 겹치지 않게)
+export function subtractInterval(ranges, exclude) {
+  if (!exclude) return ranges;
+  const result = [];
+  for (const range of ranges) {
+    if (range.end <= exclude.start || range.start >= exclude.end) {
+      result.push(range);
+      continue;
+    }
+    if (range.start < exclude.start) result.push({ ...range, end: exclude.start });
+    if (range.end > exclude.end) result.push({ ...range, start: exclude.end });
+  }
+  return result;
+}
+
+// Google Calendar 이벤트를 TutorLog 달력에 표시할 형태로 변환한다.
+export function formatGoogleEventForUi(event) {
+  const isAllDay = Boolean(event?.start?.date && !event?.start?.dateTime);
+  if (isAllDay) {
+    return {
+      id: event.id,
+      title: event.summary || '(제목 없음)',
+      date: event.start.date,
+      start: '09:00',
+      end: '09:30',
+      allDay: true,
+      location: event.location ?? '',
+      htmlLink: event.htmlLink ?? null,
+    };
+  }
+  const start = new Date(event?.start?.dateTime);
+  const end = new Date(event?.end?.dateTime);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return null;
+  const s = kstParts(start);
+  const e = kstParts(end);
+  const sameDay = s.date === e.date;
+  return {
+    id: event.id,
+    title: event.summary || '(제목 없음)',
+    date: s.date,
+    start: s.time,
+    end: sameDay ? e.time : '23:59',
+    allDay: false,
+    location: event.location ?? '',
+    htmlLink: event.htmlLink ?? null,
+  };
+}
+
+export function createCalendarSync({ db, google, calendarClient, cipher }) {
+  const isConfigured = () => Boolean(google && calendarClient && cipher);
+
+  async function markReconnectNeeded(userId) {
+    await db.query("UPDATE google_calendars SET status = 'reconnect_needed' WHERE user_id = $1", [userId]);
+  }
+
+  async function getConnection(userId) {
+    const { rows } = await db.query(
+      `SELECT user_id AS "userId", calendar_id AS "calendarId", refresh_token_enc AS "refreshTokenEnc",
+              status, push_enabled AS "pushEnabled", pull_enabled AS "pullEnabled",
+              sync_token AS "syncToken", last_synced_at AS "lastSyncedAt"
+       FROM google_calendars WHERE user_id = $1`,
+      [userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  function decryptToken(conn) {
+    return cipher.decrypt(conn.refreshTokenEnc);
+  }
+
+  async function withConnection(userId, work) {
+    if (!isConfigured()) return null;
+    const conn = await getConnection(userId);
+    if (!conn || conn.status !== 'connected') return null;
+    let refreshToken;
+    try {
+      refreshToken = decryptToken(conn);
+    } catch {
+      await markReconnectNeeded(userId);
+      throw new UserError(409, '저장된 Google 캘린더 인증 정보를 읽지 못했어요. 다시 연결해 주세요.');
+    }
+    try {
+      return await work(conn, refreshToken);
+    } catch (error) {
+      if (error instanceof GoogleApiError && error.reconnect) {
+        await markReconnectNeeded(userId);
+        throw new UserError(409, 'Google 캘린더 인증이 만료되었어요. 다시 연결해 주세요.');
+      }
+      throw error;
+    }
+  }
+
+  async function loadLessonsForPush(userId, lessonIds = null) {
+    const baseQuery = `
+      SELECT l.id, l.group_id AS "groupId", g.name AS "groupName", g.subject,
+             l.starts_at AS "startsAt", l.ends_at AS "endsAt", l.status,
+             l.shared_note AS "sharedNote", l.updated_at AS "updatedAt",
+             p.type AS "placeType", p.name AS "placeName", p.guide AS "placeGuide", p.online_url AS "onlineUrl",
+             ge.google_event_id AS "googleEventId", ge.etag, ge.synced_at AS "syncedAt"
+      FROM lessons l
+      JOIN class_groups g ON g.id = l.group_id
+      LEFT JOIN places p ON p.id = l.place_id
+      LEFT JOIN google_events ge ON ge.lesson_id = l.id AND ge.user_id = $1
+      WHERE ${CAN_SEE}`;
+
+    if (lessonIds?.length) {
+      const { rows } = await db.query(`${baseQuery} AND l.id = ANY($2::bigint[]) ORDER BY l.starts_at`, [userId, lessonIds]);
+      return rows;
+    }
+    const from = new Date(Date.now() - SYNC_PAST_DAYS * DAY);
+    const to = new Date(Date.now() + SYNC_FUTURE_DAYS * DAY);
+    const { rows } = await db.query(`${baseQuery} AND l.starts_at >= $2 AND l.starts_at <= $3 ORDER BY l.starts_at`, [userId, from, to]);
+    return rows;
+  }
+
+  // TutorLog -> Google Calendar (Push)
+  async function pushLessonsForUser(userId, { lessonIds = null, forceUpdate = false } = {}) {
+    return withConnection(userId, async (conn, refreshToken) => {
+      if (!conn.pushEnabled) return 0;
+      const lessons = await loadLessonsForPush(userId, lessonIds);
+      let count = 0;
+
+      for (const lesson of lessons) {
+        const needsUpdate = !lesson.googleEventId
+          || forceUpdate
+          || !lesson.syncedAt
+          || new Date(lesson.updatedAt) > new Date(lesson.syncedAt);
+        if (!needsUpdate) continue;
+
+        const body = lessonToGoogleEvent(lesson);
+        let saved;
+        if (lesson.googleEventId) {
+          try {
+            saved = await calendarClient.updateEvent(refreshToken, conn.calendarId, lesson.googleEventId, body);
+          } catch (error) {
+            if (error instanceof GoogleApiError && (error.status === 404 || error.status === 410)) {
+              saved = await calendarClient.createEvent(refreshToken, conn.calendarId, body);
+            } else {
+              throw error;
+            }
+          }
+        } else {
+          saved = await calendarClient.createEvent(refreshToken, conn.calendarId, body);
+        }
+
+        if (saved?.id) {
+          await db.query(
+            `INSERT INTO google_events (lesson_id, user_id, google_event_id, etag, synced_at)
+             VALUES ($1, $2, $3, $4, now())
+             ON CONFLICT (lesson_id, user_id)
+             DO UPDATE SET google_event_id = excluded.google_event_id, etag = excluded.etag, synced_at = now()`,
+            [lesson.id, userId, saved.id, saved.etag ?? null],
+          );
+          count += 1;
+        }
+      }
+
+      await db.query('UPDATE google_calendars SET last_synced_at = now() WHERE user_id = $1', [userId]);
+      return count;
+    });
+  }
+
+  // 그룹에 속한 모든 연결 사용자(선생님 + 학생 + 학부모)에게 수업을 Push한다.
+  async function pushLessonsForGroup(groupId, lessonIds, { excludeUserId = null } = {}) {
+    if (!isConfigured() || !lessonIds?.length) return;
+    const { rows } = await db.query(
+      `SELECT DISTINCT gc.user_id AS id
+       FROM google_calendars gc
+       JOIN class_groups g ON g.id = $1
+       WHERE gc.status = 'connected' AND gc.push_enabled = true
+         AND (gc.user_id = g.teacher_id OR EXISTS (
+           SELECT 1 FROM group_members gm
+           WHERE gm.group_id = g.id AND gm.user_id = gc.user_id AND gm.revoked_at IS NULL))`,
+      [groupId],
+    );
+    for (const row of rows) {
+      if (excludeUserId && String(row.id) === String(excludeUserId)) continue;
+      try {
+        await pushLessonsForUser(row.id, { lessonIds, forceUpdate: true });
+      } catch (error) {
+        console.error(`Google 캘린더 Push 실패(user=${row.id}):`, error.message);
+      }
+    }
+  }
+
+  // TutorLog에서 삭제된 수업을 연결된 사용자들의 Google 캘린더에서도 지운다.
+  async function deleteMappedEvents(entries) {
+    if (!isConfigured() || !entries?.length) return;
+    const byUser = new Map();
+    for (const entry of entries) {
+      const list = byUser.get(entry.userId) ?? [];
+      list.push(entry.googleEventId);
+      byUser.set(entry.userId, list);
+    }
+    for (const [userId, eventIds] of byUser) {
+      try {
+        await withConnection(userId, async (conn, refreshToken) => {
+          if (!conn.pushEnabled) return;
+          for (const eventId of eventIds) {
+            await calendarClient.deleteEvent(refreshToken, conn.calendarId, eventId);
+          }
+        });
+      } catch (error) {
+        console.error(`Google 캘린더 삭제 동기화 실패(user=${userId}):`, error.message);
+      }
+    }
+  }
+
+  // Google Calendar -> TutorLog (Pull)
+  async function pullLessonsForUser(userId, role) {
+    return withConnection(userId, async (conn, refreshToken) => {
+      if (!conn.pullEnabled) return { pulled: 0, propagated: [] };
+
+      const windowRange = () => ({
+        timeMin: new Date(Date.now() - SYNC_PAST_DAYS * DAY).toISOString(),
+        timeMax: new Date(Date.now() + SYNC_FUTURE_DAYS * DAY).toISOString(),
+      });
+
+      let result;
+      try {
+        result = await calendarClient.listChanges(
+          refreshToken,
+          conn.calendarId,
+          conn.syncToken ? { syncToken: conn.syncToken } : windowRange(),
+        );
+      } catch (error) {
+        if (error instanceof GoogleApiError && error.status === 410) {
+          await db.query('UPDATE google_calendars SET sync_token = NULL WHERE user_id = $1', [userId]);
+          result = await calendarClient.listChanges(refreshToken, conn.calendarId, windowRange());
+        } else {
+          throw error;
+        }
+      }
+
+      const { rows: mappedRows } = await db.query(
+        `SELECT ge.lesson_id AS "lessonId", ge.google_event_id AS "googleEventId", ge.etag,
+                l.group_id AS "groupId", l.starts_at AS "startsAt", l.ends_at AS "endsAt", l.status,
+                g.teacher_id AS "teacherId"
+         FROM google_events ge
+         JOIN lessons l ON l.id = ge.lesson_id
+         JOIN class_groups g ON g.id = l.group_id
+         WHERE ge.user_id = $1`,
+        [userId],
+      );
+      const byEventId = new Map(mappedRows.map((row) => [row.googleEventId, row]));
+
+      let pulled = 0;
+      const propagated = [];
+
+      for (const item of result.items) {
+        const mapped = byEventId.get(item.id);
+        if (!mapped) continue;
+        // 내가 방금 보낸 etag와 같으면 되돌아온 변경이므로 무시한다.
+        if (item.etag && mapped.etag && item.etag === mapped.etag) continue;
+
+        // 수업 일정 변경 권한은 해당 그룹의 교사에게만 있다.
+        const canModifyLesson = role === 'teacher' && String(mapped.teacherId) === String(userId);
+        if (!canModifyLesson) continue;
+
+        if (item.status === 'cancelled') {
+          if (mapped.status !== 'canceled') {
+            await db.transaction(async (tx) => {
+              await lockTeacher(tx, userId);
+              await tx.query("UPDATE lessons SET status = 'canceled', updated_at = now() WHERE id = $1", [mapped.lessonId]);
+              await tx.query(
+                `UPDATE change_requests SET status = 'rejected', reject_reason = 'Google 캘린더에서 휴강 처리되었어요.', decided_at = now()
+                 WHERE lesson_id = $1 AND status = 'pending'`,
+                [mapped.lessonId],
+              );
+              await tx.query('DELETE FROM google_events WHERE lesson_id = $1 AND user_id = $2', [mapped.lessonId, userId]);
+            });
+            pulled += 1;
+            propagated.push({ groupId: mapped.groupId, lessonId: mapped.lessonId });
+          }
+          continue;
+        }
+
+        const period = parseGoogleEventPeriod(item);
+        if (!period) continue;
+        const oldStart = new Date(mapped.startsAt).getTime();
+        const oldEnd = new Date(mapped.endsAt).getTime();
+        if (period.start.getTime() === oldStart && period.end.getTime() === oldEnd) {
+          if (item.etag) {
+            await db.query(
+              'UPDATE google_events SET etag = $3, synced_at = now() WHERE lesson_id = $1 AND user_id = $2',
+              [mapped.lessonId, userId, item.etag],
+            );
+          }
+          continue;
+        }
+
+        await db.transaction(async (tx) => {
+          await lockTeacher(tx, userId);
+          await tx.query(
+            'UPDATE lessons SET starts_at = $2, ends_at = $3, updated_at = now() WHERE id = $1',
+            [mapped.lessonId, period.start, period.end],
+          );
+          await tx.query(
+            `UPDATE change_requests SET status = 'rejected', reject_reason = 'Google 캘린더에서 수업 시간이 변경되었어요.', decided_at = now()
+             WHERE lesson_id = $1 AND status = 'pending'`,
+            [mapped.lessonId],
+          );
+          await tx.query(
+            'UPDATE google_events SET etag = $3, synced_at = now() WHERE lesson_id = $1 AND user_id = $2',
+            [mapped.lessonId, userId, item.etag ?? null],
+          );
+        });
+        pulled += 1;
+        propagated.push({ groupId: mapped.groupId, lessonId: mapped.lessonId });
+      }
+
+      await db.query(
+        'UPDATE google_calendars SET sync_token = COALESCE($2, sync_token), last_synced_at = now() WHERE user_id = $1',
+        [userId, result.nextSyncToken],
+      );
+
+      for (const change of propagated) {
+        await pushLessonsForGroup(change.groupId, [change.lessonId], { excludeUserId: userId });
+      }
+
+      return { pulled, propagated };
+    });
+  }
+
+  // 수동/초기 양방향 동기화: 먼저 Google 변경을 가져오고(Pull), 이어서 TutorLog 수업을 올린다(Push).
+  async function syncUser(userId, role) {
+    if (!isConfigured()) throw new UserError(503, 'Google 캘린더 설정(.env)이 아직 완료되지 않았어요.');
+    const conn = await getConnection(userId);
+    if (!conn) throw new UserError(400, '먼저 Google 캘린더를 연결해 주세요.');
+    if (conn.status !== 'connected') throw new UserError(409, 'Google 캘린더 인증이 만료되었어요. 다시 연결해 주세요.');
+
+    const pullResult = await pullLessonsForUser(userId, role);
+    const pushed = await pushLessonsForUser(userId);
+    const updated = await getConnection(userId);
+    return {
+      pulled: pullResult?.pulled ?? 0,
+      pushed: pushed ?? 0,
+      lastSyncedAt: updated?.lastSyncedAt ?? null,
+    };
+  }
+
+  // 달력 화면에 함께 표시할 사용자의 개인 Google 일정(TutorLog 수업과 중복되는 항목 제외)
+  async function listGoogleEventsForRange(userId, from, to) {
+    if (!isConfigured()) return [];
+    try {
+      const result = await withConnection(userId, async (conn, refreshToken) => {
+        const events = await calendarClient.listRangeEvents(refreshToken, conn.calendarId, {
+          timeMin: from.toISOString(),
+          timeMax: to.toISOString(),
+        });
+        const { rows } = await db.query('SELECT google_event_id FROM google_events WHERE user_id = $1', [userId]);
+        const mappedIds = new Set(rows.map((r) => r.google_event_id));
+        return events
+          .filter((item) => !mappedIds.has(item.id) && !item?.extendedProperties?.private?.tutorlogLessonId)
+          .map(formatGoogleEventForUi)
+          .filter(Boolean);
+      });
+      return result ?? [];
+    } catch (error) {
+      console.error(`Google 일정 조회 실패(user=${userId}):`, error.message);
+      return [];
+    }
+  }
+
+  // 일정 조율(가능 시간 계산)에 연결된 사용자들의 Google 바쁜 시간을 합친다.
+  async function findExternalBusy(people, from, to, movingLesson = null) {
+    if (!isConfigured() || !people?.length) return [];
+    const userIds = people.map((p) => p.id);
+    const { rows: connections } = await db.query(
+      `SELECT user_id AS "userId", calendar_id AS "calendarId", refresh_token_enc AS "refreshTokenEnc"
+       FROM google_calendars
+       WHERE user_id = ANY($1::bigint[]) AND status = 'connected' AND pull_enabled = true`,
+      [userIds],
+    );
+    if (!connections.length) return [];
+
+    const movingExclude = movingLesson
+      ? { start: koreaTime(movingLesson.date, movingLesson.start), end: koreaTime(movingLesson.date, movingLesson.end) }
+      : null;
+
+    const busy = [];
+    for (const conn of connections) {
+      try {
+        const refreshToken = cipher.decrypt(conn.refreshTokenEnc);
+        const ranges = await calendarClient.queryFreeBusy(refreshToken, {
+          calendarId: conn.calendarId,
+          timeMin: from.toISOString(),
+          timeMax: to.toISOString(),
+        });
+        const parsed = ranges
+          .map((r) => ({ userId: conn.userId, start: new Date(r.start), end: new Date(r.end) }))
+          .filter((r) => !Number.isNaN(r.start.getTime()) && !Number.isNaN(r.end.getTime()) && r.end > r.start);
+        busy.push(...subtractInterval(parsed, movingExclude));
+      } catch (error) {
+        if (error instanceof GoogleApiError && error.reconnect) await markReconnectNeeded(conn.userId);
+        console.error(`Google freeBusy 조회 실패(user=${conn.userId}):`, error.message);
+      }
+    }
+    return busy;
+  }
+
+  return {
+    isConfigured,
+    getConnection,
+    pushLessonsForUser,
+    pushLessonsForGroup,
+    deleteMappedEvents,
+    pullLessonsForUser,
+    syncUser,
+    listGoogleEventsForRange,
+    findExternalBusy,
+  };
+}
+
+export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, calendarSync }) {
+  const router = express.Router();
+  const anyone = requireRole('teacher', 'student', 'parent');
+  const cookie = { httpOnly: true, sameSite: 'lax', secure: baseUrl.startsWith('https://'), path: '/' };
+
+  // 1. Google Calendar 권한 요청 시작
+  router.get('/auth/google/calendar', (req, res) => {
+    if (!req.user) return res.redirect('/login');
+    if (!calendarSync.isConfigured()) return res.redirect('/calendar?calendar_error=not_ready');
+    const state = randomText();
+    res.cookie('calendar_oauth', JSON.stringify({ state, userId: req.user.id }), { ...cookie, maxAge: 10 * 60 * 1000 });
+    res.redirect(google.getCalendarAuthUrl({ state, loginHint: req.user.email }));
+  });
+
+  // 2. Google Calendar 권한 동의 후 돌아오는 주소
+  router.get('/auth/google/calendar/callback', async (req, res) => {
+    if (!req.user) return res.redirect('/login');
+    let saved = {};
+    try { saved = JSON.parse(readCookie(req, 'calendar_oauth')) ?? {}; } catch { /* 무시 */ }
+    res.clearCookie('calendar_oauth', cookie);
+
+    if (!saved.state || saved.state !== req.query.state || String(saved.userId) !== String(req.user.id) || typeof req.query.code !== 'string') {
+      return res.redirect('/calendar?calendar_error=oauth');
+    }
+
+    try {
+      const { refreshToken } = await google.exchangeCalendarCode({ code: req.query.code });
+      const existing = await calendarSync.getConnection(req.user.id);
+      const tokenEnc = refreshToken ? cipher.encrypt(refreshToken) : existing?.refreshTokenEnc;
+      if (!tokenEnc) return res.redirect('/calendar?calendar_error=no_token');
+
+      await db.query(
+        `INSERT INTO google_calendars (user_id, calendar_id, refresh_token_enc, status, push_enabled, pull_enabled, sync_token)
+         VALUES ($1, 'primary', $2, 'connected', true, true, NULL)
+         ON CONFLICT (user_id)
+         DO UPDATE SET refresh_token_enc = excluded.refresh_token_enc, status = 'connected', sync_token = NULL`,
+        [req.user.id, tokenEnc],
+      );
+
+      // 연결 직후 첫 동기화를 시도한다. 실패해도 연결 자체는 유지한다.
+      try {
+        await calendarSync.syncUser(req.user.id, req.user.role);
+      } catch (error) {
+        console.error('초기 캘린더 동기화 실패:', error.message);
+        return res.redirect('/calendar?calendar_synced=connected_only');
+      }
+      res.redirect('/calendar?calendar_synced=ok');
+    } catch (error) {
+      console.error('Google 캘린더 연결 실패:', error.message);
+      res.redirect('/calendar?calendar_error=oauth');
+    }
+  });
+
+  // 연결 상태 및 선택 가능한 캘린더 목록
+  router.get('/api/calendar/status', anyone, async (req, res) => {
+    const configured = calendarSync.isConfigured();
+    const conn = await calendarSync.getConnection(req.user.id);
+    if (!conn) {
+      return res.json({ configured, connected: false, status: 'disconnected' });
+    }
+    let calendars = [{ id: conn.calendarId, summary: conn.calendarId === 'primary' ? '기본 캘린더' : conn.calendarId, primary: conn.calendarId === 'primary' }];
+    if (configured && conn.status === 'connected') {
+      try {
+        const refreshToken = cipher.decrypt(conn.refreshTokenEnc);
+        const fetched = await calendarClient.listCalendars(refreshToken);
+        if (fetched.length) calendars = fetched;
+      } catch (error) {
+        if (error instanceof GoogleApiError && error.reconnect) {
+          await db.query("UPDATE google_calendars SET status = 'reconnect_needed' WHERE user_id = $1", [req.user.id]);
+          conn.status = 'reconnect_needed';
+        }
+      }
+    }
+    res.json({
+      configured,
+      connected: true,
+      status: conn.status,
+      calendarId: conn.calendarId,
+      pushEnabled: conn.pushEnabled,
+      pullEnabled: conn.pullEnabled,
+      lastSyncedAt: conn.lastSyncedAt,
+      calendars,
+    });
+  });
+
+  // 동기화 설정 변경 (자동 내보내기 / 가져오기 / 대상 캘린더 선택)
+  router.put('/api/calendar/settings', anyone, async (req, res) => {
+    const conn = await calendarSync.getConnection(req.user.id);
+    if (!conn) throw new UserError(400, '먼저 Google 캘린더를 연결해 주세요.');
+    const pushEnabled = typeof req.body?.pushEnabled === 'boolean' ? req.body.pushEnabled : conn.pushEnabled;
+    const pullEnabled = typeof req.body?.pullEnabled === 'boolean' ? req.body.pullEnabled : conn.pullEnabled;
+    const calendarId = typeof req.body?.calendarId === 'string' && req.body.calendarId.trim()
+      ? req.body.calendarId.trim()
+      : conn.calendarId;
+    const calendarChanged = calendarId !== conn.calendarId;
+
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE google_calendars
+         SET push_enabled = $2, pull_enabled = $3, calendar_id = $4,
+             sync_token = CASE WHEN $5 THEN NULL ELSE sync_token END
+         WHERE user_id = $1`,
+        [req.user.id, pushEnabled, pullEnabled, calendarId, calendarChanged],
+      );
+      if (calendarChanged) {
+        await tx.query('DELETE FROM google_events WHERE user_id = $1', [req.user.id]);
+      }
+    });
+    res.json({ ok: true, pushEnabled, pullEnabled, calendarId });
+  });
+
+  // 지금 양방향 동기화 실행
+  router.post('/api/calendar/sync', anyone, async (req, res) => {
+    const result = await calendarSync.syncUser(req.user.id, req.user.role);
+    res.json({ ok: true, ...result });
+  });
+
+  // 기간 안의 개인 Google Calendar 일정 (TutorLog 수업과 겹치지 않는 항목)
+  router.get('/api/calendar/google-events', anyone, async (req, res) => {
+    const from = koreaTime(readDate(req.query.from), '00:00');
+    const to = new Date(koreaTime(readDate(req.query.to), '00:00').getTime() + DAY);
+    if (to <= from || to - from > 70 * DAY) throw new UserError(400, '기간은 70일까지 볼 수 있어요.');
+    const events = await calendarSync.listGoogleEventsForRange(req.user.id, from, to);
+    res.json(events);
+  });
+
+  // Google Calendar 연결 해제
+  router.delete('/api/calendar/connection', anyone, async (req, res) => {
+    const conn = await calendarSync.getConnection(req.user.id);
+    if (conn && calendarSync.isConfigured()) {
+      try {
+        await google.revokeToken(cipher.decrypt(conn.refreshTokenEnc));
+      } catch {
+        // 토큰 취소 실패는 무시하고 로컬 연결을 정리한다.
+      }
+    }
+    await db.transaction(async (tx) => {
+      await tx.query('DELETE FROM google_events WHERE user_id = $1', [req.user.id]);
+      await tx.query('DELETE FROM google_calendars WHERE user_id = $1', [req.user.id]);
+    });
+    res.json({ ok: true });
+  });
+
+  return router;
+}

@@ -4,6 +4,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createApp } from '../app.js';
+import { formatGoogleEventForUi, lessonToGoogleEvent, parseGoogleEventPeriod, subtractInterval } from '../src/calendar.js';
+import { createCipher } from '../src/crypto.js';
 import { createDb } from '../src/db.js';
 
 const testUrl = process.env.TEST_DATABASE_URL;
@@ -15,13 +17,66 @@ const skip = testUrl ? false : 'TEST_DATABASE_URL이 없어서 건너뜀';
 let server, url, db;
 
 // 로그인 코드(code)를 그대로 Google 계정 번호로 쓰는 가짜 Google
+const fakeCalendars = new Map(); // refreshToken -> Map<eventId, event>
+let fakeEventSeq = 0;
+
 const google = {
   getLoginUrl: ({ state }) => `https://google.test/?state=${state}`,
   getProfile: async ({ code }) => {
     if (code === 'bad') throw new Error('가짜 오류');
     return { googleId: code, email: `${code}@example.com`, photoUrl: null };
   },
+  getCalendarAuthUrl: ({ state }) => `https://google.test/calendar?state=${state}`,
+  exchangeCalendarCode: async ({ code }) => ({ refreshToken: `refresh-${code}`, accessToken: `access-${code}` }),
+  revokeToken: async () => {},
 };
+
+const calendarClient = {
+  async listCalendars() {
+    return [{ id: 'primary', summary: '기본 캘린더 (기본)', primary: true }];
+  },
+  async createEvent(refreshToken, _calendarId, body) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    fakeCalendars.set(refreshToken, store);
+    const id = `g-evt-${++fakeEventSeq}`;
+    const saved = { id, etag: `"etag-${fakeEventSeq}-1"`, status: 'confirmed', ...body };
+    store.set(id, saved);
+    return saved;
+  },
+  async updateEvent(refreshToken, _calendarId, eventId, body) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    const prev = store.get(eventId) ?? { id: eventId };
+    const saved = { ...prev, ...body, id: eventId, etag: `"etag-${eventId}-${Date.now()}-${++fakeEventSeq}"`, status: 'confirmed' };
+    store.set(eventId, saved);
+    return saved;
+  },
+  async deleteEvent(refreshToken, _calendarId, eventId) {
+    const store = fakeCalendars.get(refreshToken);
+    if (store?.has(eventId)) store.set(eventId, { id: eventId, status: 'cancelled', etag: `"etag-del-${++fakeEventSeq}"` });
+  },
+  async listChanges(refreshToken) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    return { items: [...store.values()], nextSyncToken: `sync-${++fakeEventSeq}` };
+  },
+  async listRangeEvents(refreshToken, _calendarId, { timeMin, timeMax }) {
+    const store = fakeCalendars.get(refreshToken) ?? new Map();
+    const min = new Date(timeMin);
+    const max = new Date(timeMax);
+    return [...store.values()].filter((ev) => {
+      if (ev.status === 'cancelled') return false;
+      const start = new Date(ev.start?.dateTime ?? `${ev.start?.date}T00:00:00+09:00`);
+      return start >= min && start < max;
+    });
+  },
+  async queryFreeBusy(refreshToken, { timeMin, timeMax }) {
+    const events = await this.listRangeEvents(refreshToken, 'primary', { timeMin, timeMax });
+    return events
+      .filter((ev) => ev.start?.dateTime && ev.end?.dateTime)
+      .map((ev) => ({ start: ev.start.dateTime, end: ev.end.dateTime }));
+  },
+};
+
+const cipher = createCipher('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
 
 before(async () => {
   if (testUrl) {
@@ -29,7 +84,7 @@ before(async () => {
     await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
     await db.query(await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8'));
   }
-  server = createApp({ db, google, baseUrl: 'http://localhost' }).listen(0);
+  server = createApp({ db, google, calendarClient, cipher, baseUrl: 'http://localhost' }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   url = `http://localhost:${server.address().port}`;
 });
@@ -69,6 +124,47 @@ test('화면이 열리고 없는 주소는 404로 답한다', async () => {
   assert.deepEqual(await (await fetch(`${url}/api/health`)).json(), { ok: true });
   assert.match(await (await fetch(url)).text(), /<h1>회원가입<\/h1>/);
   assert.match(await (await fetch(`${url}/login`)).text(), /<h1>로그인<\/h1>/);
+  assert.match(await (await fetch(`${url}/calendar`)).text(), /id="google-sync"/);
+  assert.equal((await api(null, 'GET', '/calendar/status')).status, 401);
+  assert.equal((await api(null, 'POST', '/calendar/sync')).status, 401);
+  assert.equal((await fetch(`${url}/auth/google/calendar`, { redirect: 'manual' })).headers.get('location'), '/login');
+});
+
+test('토큰 암호화와 Google 캘린더 변환 도우미가 올바르게 동작한다', () => {
+  const c1 = createCipher('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+  const c2 = createCipher('passphrase-key');
+  const encA = c1.encrypt('my-refresh-token');
+  const encB = c1.encrypt('my-refresh-token');
+  assert.notEqual(encA, 'my-refresh-token');
+  assert.notEqual(encA, encB);
+  assert.equal(c1.decrypt(encA), 'my-refresh-token');
+  assert.equal(c2.decrypt(c2.encrypt('hello')), 'hello');
+  assert.throws(() => c1.decrypt(`${encA}tampered`));
+
+  const ev = lessonToGoogleEvent({
+    id: 42, groupName: '고2 수학', subject: '수학', status: 'scheduled',
+    startsAt: '2090-01-10T17:00:00+09:00', endsAt: '2090-01-10T18:30:00+09:00',
+    placeType: 'offline', placeName: '스터디카페', placeGuide: '2층', sharedNote: '미적분',
+  });
+  assert.equal(ev.summary, '[TutorLog] 고2 수학');
+  assert.equal(ev.extendedProperties.private.tutorlogLessonId, '42');
+
+  const period = parseGoogleEventPeriod(ev);
+  assert.equal((period.end - period.start) / 60000, 90);
+  assert.equal(parseGoogleEventPeriod({ start: { date: '2090-01-10' }, end: { date: '2090-01-11' } }), null);
+
+  const uiTimed = formatGoogleEventForUi({
+    id: 'g1', summary: '치과',
+    start: { dateTime: '2090-01-10T14:00:00+09:00' },
+    end: { dateTime: '2090-01-10T15:30:00+09:00' },
+  });
+  assert.deepEqual([uiTimed.date, uiTimed.start, uiTimed.end, uiTimed.allDay], ['2090-01-10', '14:00', '15:30', false]);
+
+  const busy = subtractInterval(
+    [{ userId: 1, start: new Date('2090-01-10T14:00:00+09:00'), end: new Date('2090-01-10T18:00:00+09:00') }],
+    { start: new Date('2090-01-10T15:00:00+09:00'), end: new Date('2090-01-10T16:30:00+09:00') },
+  );
+  assert.equal(busy.length, 2);
 });
 
 test('가입과 로그인', { skip }, async () => {
@@ -326,4 +422,61 @@ test('일정 변경을 요청하고 승인하거나 거절한다', { skip }, asy
   await api(teacher, 'PUT', `/lessons/${ids[2]}/canceled`, { canceled: true });
   assert.equal((await see(student, 2)).pending, false);
   assert.equal((await ask(student, 2)).status, 409);
+});
+
+async function connectCalendar(user, code) {
+  const start = await fetch(`${url}/auth/google/calendar`, { redirect: 'manual', headers: { cookie: user.cookie } });
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const end = await fetch(`${url}/auth/google/calendar/callback?state=${state}&code=${code}`, {
+    redirect: 'manual',
+    headers: { cookie: `${user.cookie}; ${cookieOf(start, 'calendar_oauth')}` },
+  });
+  return end.headers.get('location');
+}
+
+test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, async () => {
+  const { teacher, student, groupId } = await makeClass('gcal');
+  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, false);
+  assert.equal(await connectCalendar(teacher, 'gcal-t'), '/calendar?calendar_synced=ok');
+  assert.equal(await connectCalendar(student, 'gcal-s'), '/calendar?calendar_synced=ok');
+  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, true);
+
+  // 수업 등록 -> 교사와 학생 Google 캘린더에 자동 Push
+  const { ids } = (await api(teacher, 'POST', '/lessons', lesson(groupId))).data;
+  const teacherStore = fakeCalendars.get('refresh-gcal-t');
+  const studentStore = fakeCalendars.get('refresh-gcal-s');
+  assert.equal(teacherStore.size, 1);
+  assert.equal(studentStore.size, 1);
+
+  // 교사의 Google 캘린더에서 수업 시간을 옮긴 뒤 Pull -> TutorLog와 학생 Google 캘린더에 반영
+  const [teacherEvent] = teacherStore.values();
+  teacherStore.set(teacherEvent.id, {
+    ...teacherEvent,
+    etag: '"etag-moved-in-google"',
+    start: { dateTime: '2090-01-10T19:00:00+09:00', timeZone: 'Asia/Seoul' },
+    end: { dateTime: '2090-01-10T20:30:00+09:00', timeZone: 'Asia/Seoul' },
+  });
+  const synced = await api(teacher, 'POST', '/calendar/sync');
+  assert.equal(synced.data.pulled, 1);
+  const movedLesson = (await api(student, 'GET', `/lessons/${ids[0]}`)).data;
+  assert.deepEqual([movedLesson.start, movedLesson.end], ['19:00', '20:30']);
+  const [studentEvent] = studentStore.values();
+  assert.equal(new Date(studentEvent.start.dateTime).getTime(), new Date('2090-01-10T19:00:00+09:00').getTime());
+
+  // 개인 Google 일정 추가 -> 달력 API와 가능 시간(availability)에 반영
+  teacherStore.set('personal-1', {
+    id: 'personal-1', status: 'confirmed', summary: '병원 예약',
+    start: { dateTime: '2090-01-10T14:00:00+09:00' },
+    end: { dateTime: '2090-01-10T15:00:00+09:00' },
+  });
+  const personal = (await api(teacher, 'GET', '/calendar/google-events?from=2090-01-10&to=2090-01-10')).data;
+  assert.deepEqual(personal.map((e) => e.title), ['병원 예약']);
+  const avail = (await api(teacher, 'GET', `/lessons/availability?groupId=${groupId}&date=2090-01-10&minutes=60`)).data;
+  assert.equal(avail.slots.some((s) => s.start === '14:00'), false);
+
+  // 수업 삭제 -> Google 캘린더에서도 삭제되고 연결 해제 가능
+  assert.equal((await api(teacher, 'DELETE', `/lessons/${ids[0]}`)).status, 200);
+  assert.equal(teacherStore.get(teacherEvent.id).status, 'cancelled');
+  assert.equal((await api(teacher, 'DELETE', '/calendar/connection')).status, 200);
+  assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, false);
 });

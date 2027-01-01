@@ -21,19 +21,22 @@
         <div id="actions" class="actions"></div>
       </header>
       <p class="message" role="status" hidden></p>
-      <section class="card">
-        <div class="row wrap">
-          <h2 id="range" class="grow" aria-live="polite"></h2>
-          <div id="legend" class="row wrap"></div>
-          <div class="row">
-            <button id="prev" class="button light" type="button" aria-label="이전">‹</button>
-            <button id="today" class="button light" type="button">오늘</button>
-            <button id="next" class="button light" type="button" aria-label="다음">›</button>
+      <div class="stack">
+        <section id="google-sync" class="card google-sync-card" aria-label="Google 캘린더 동기화" hidden></section>
+        <section class="card">
+          <div class="row wrap">
+            <h2 id="range" class="grow" aria-live="polite"></h2>
+            <div id="legend" class="row wrap"></div>
+            <div class="row">
+              <button id="prev" class="button light" type="button" aria-label="이전">‹</button>
+              <button id="today" class="button light" type="button">오늘</button>
+              <button id="next" class="button light" type="button" aria-label="다음">›</button>
+            </div>
           </div>
-        </div>
-        <p id="empty" class="sub" hidden></p>
-        <div class="scroll"><div id="calendar"></div></div>
-      </section>
+          <p id="empty" class="sub" hidden></p>
+          <div class="scroll"><div id="calendar"></div></div>
+        </section>
+      </div>
     </main>
   </div>
 </body>
