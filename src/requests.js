@@ -2,8 +2,10 @@
 import express from 'express';
 import { requireRole } from './auth.js';
 import { UserError } from './errors.js';
+import { parentIds, studentIds } from './family.js';
 import { optionalText, readId, readPeriod } from './input.js';
-import { CAN_SEE, checkConflict, dateSql, findLesson, findOrAddPlace, lockTeacher, timeSql } from './schedule.js';
+import { notify } from './notifications.js';
+import { CAN_SEE, checkConflict, dateSql, findLesson, findOrAddPlace, lockTeacher, shortDate, timeSql } from './schedule.js';
 
 const time = (prefix) => `json_build_object('date', ${dateSql(`r.${prefix}_starts_at`)},
   'start', ${timeSql(`r.${prefix}_starts_at`)}, 'end', ${timeSql(`r.${prefix}_ends_at`)},
@@ -12,7 +14,7 @@ const time = (prefix) => `json_build_object('date', ${dateSql(`r.${prefix}_start
 // 교사는 자기 그룹의 모든 요청을, 학생과 학부모는 본인과 가족이 보낸 요청을 본다.
 const REQUESTS = `
   SELECT r.id, r.lesson_id AS "lessonId", r.status, r.reason, r.reject_reason AS "rejectReason",
-         r.requester_id = $1 AS mine, g.id AS "groupId", g.name, g.color,
+         r.requester_id = $1 AS mine, r.requester_id AS "requesterId", g.id AS "groupId", g.name, g.color,
          ${time('old')} AS "old", ${time('new')} AS "new",
          CASE WHEN u.role = 'parent' THEN coalesce((
            SELECT string_agg(c.name, ', ' ORDER BY c.id) FROM parent_children pc
@@ -94,6 +96,10 @@ export function requestRoutes({ db }) {
          SELECT id, $2, starts_at, ends_at, place_id, $3, $4, $5, $6 FROM lessons WHERE id = $1 RETURNING id`,
         [lesson.id, req.user.id, period.start, period.end, await findOrAddPlace(tx, lesson.groupId, place), reason],
       );
+      await notify(tx, [rows[0].teacher_id], {
+        type: 'schedule', title: `${req.user.name} ${req.user.role === 'student' ? '학생이' : '학부모가'} 일정 변경을 요청했어요`,
+        body: `${lesson.name} ${shortDate(lesson.date)} ${lesson.start}에서 ${shortDate(req.body.date)} ${req.body.start}로`, link: '/requests',
+      });
       return added.rows[0].id;
     });
     res.status(201).json({ id });
@@ -116,6 +122,11 @@ export function requestRoutes({ db }) {
          FROM change_requests r WHERE r.id = $1 AND l.id = r.lesson_id`,
         [request.id],
       );
+      const now = req.body?.date ? req.body : request.new;
+      await notify(tx, [...await studentIds(tx, request.groupId), ...await parentIds(tx, request.groupId)], {
+        type: 'schedule', title: `${shortDate(request.old.date)} 수업이 ${shortDate(now.date)} ${now.start}로 바뀌었어요`,
+        body: `${request.name}, 선생님이 변경 요청을 승인했어요.`, link: `/lesson?id=${request.lessonId}`,
+      });
     });
     res.json({ ok: true });
   });
@@ -129,6 +140,9 @@ export function requestRoutes({ db }) {
         `UPDATE change_requests SET status = 'rejected', reject_reason = $2, decided_at = now() WHERE id = $1`,
         [request.id, reason],
       );
+      await notify(tx, [request.requesterId], {
+        type: 'schedule', title: `${shortDate(request.old.date)} 수업 변경 요청이 거절됐어요`, body: reason, link: '/request',
+      });
     });
     res.json({ ok: true });
   });

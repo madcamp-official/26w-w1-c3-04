@@ -5,12 +5,13 @@ export const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
 
 // 서버에 요청을 보내고 답을 받는다. 예: await api('POST', '/groups', { ... })
 export async function api(method, path, body) {
+  const isFile = body instanceof Blob;
   let res;
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: body ? { 'content-type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body ? { 'content-type': isFile ? 'application/octet-stream' : 'application/json' } : {},
+      body: isFile ? body : body && JSON.stringify(body),
     });
   } catch {
     throw new Error('서버에 연결하지 못했어요. 인터넷을 확인해 주세요.');
@@ -44,6 +45,11 @@ const ICONS = {
   calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
   users: 'M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2M16 4a4 4 0 0 1 0 8M19 15a4 4 0 0 1 3 4v2',
+  bell: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 20a2 2 0 0 0 4 0',
+  homework: 'M6 4h12v17H6zM9 2h6v4H9zM9 11h6M9 15h6',
+  progress: 'M5 21V12M12 21V4M19 21V9M3 21h18',
+  feedback: 'M4 4h16v13H10l-4 4v-4H4z',
+  down: 'M6 9l6 6 6-6',
   ticket: 'M3 7h18v4a2 2 0 0 0 0 3v4H3v-4a2 2 0 0 0 0-3zM14 7v11',
 };
 export function icon(name) {
@@ -136,15 +142,66 @@ export async function startPage(current, { only } = {}) {
     ['홈', '/home', 'home'],
     ['캘린더', '/calendar', 'calendar'],
     ['일정 조율', teacher ? '/requests' : '/request', 'clock'],
-    teacher ? ['수업 그룹', '/groups', 'users'] : ['초대 코드 입력', '/invite', 'ticket'],
   ];
+  const study = [
+    ['과제', '/homework', 'homework'],
+    ['진도', '/progress', 'progress'],
+    ...(me.role === 'student' ? [] : [['피드백', '/feedback', 'feedback']]), // 피드백은 학생에게 없다
+  ];
+  const link = ([label, href, name]) => h('a', { href, 'aria-current': current === label ? 'page' : null }, icon(name), label);
 
   document.querySelector('.sidebar')?.replaceChildren(
-    h('div', { class: 'profile' }, avatar(me.name), h('div', {}, h('strong', {}, me.name), h('small', {}, ROLE_NAMES[me.role]))),
-    ...menus.map(([label, href, name]) => h('a', { href, 'aria-current': current === label ? 'page' : null }, icon(name), label)),
-    h('button', { type: 'button', onclick: logout }, '로그아웃'),
+    h('div', { class: 'profile' }, avatar(me.name), h('div', { class: 'grow' }, h('strong', {}, me.name), h('small', {}, ROLE_NAMES[me.role])),
+      h('a', { class: 'bell', href: '/notifications', 'aria-label': me.unread ? '알림, 새 알림 있음' : '알림', 'aria-current': current === '알림' ? 'page' : null },
+        icon('bell'), me.unread ? h('span', { class: 'new' }) : null)),
+    ...menus.map(link),
+    ...(teacher ? [groupMenu(current, study, link)] : [...study, ['초대 코드 입력', '/invite', 'ticket']].map(link)),
+    h('div', { id: 'children' }),
+    h('button', { type: 'button', class: 'logout', onclick: logout }, '로그아웃'),
   );
+  if (me.role === 'parent') showChildren().catch(() => {}); // 요약을 못 불러와도 화면은 쓸 수 있다
   return me;
+}
+
+// 교사의 수업 그룹 메뉴. 화살표를 누르면 과제, 진도, 피드백이 펼쳐진다.
+function groupMenu(current, study, link) {
+  const inside = study.some(([label]) => label === current);
+  const open = inside || current === '수업 그룹';
+  const list = h('div', { class: 'submenu', hidden: !open }, study.map(link));
+  const toggle = h('button', {
+    type: 'button', 'aria-label': '수업 그룹 메뉴 펼치기', 'aria-expanded': String(open),
+    onclick() {
+      list.hidden = !list.hidden;
+      toggle.setAttribute('aria-expanded', String(!list.hidden));
+    },
+  }, icon('down'));
+  return h('div', { class: `menu-group ${inside ? 'inside' : ''}` },
+    h('div', { class: 'menu-head' }, link(['수업 그룹', '/groups', 'users']), toggle), list);
+}
+
+// 학부모 메뉴 아래의 자녀 요약
+async function showChildren() {
+  const [groups, homeworks] = await Promise.all([api('GET', '/progress'), api('GET', '/homeworks')]);
+  const children = new Map();
+  for (const { units, students } of groups) {
+    for (const { id, name, done } of students) {
+      const child = children.get(id) ?? { name, done: 0, units: 0 };
+      children.set(id, { name, done: child.done + done.length, units: child.units + units.length });
+    }
+  }
+  document.querySelector('#children').replaceChildren(...[...children].map(([id, { name, done, units }]) => {
+    const mine = homeworks.flatMap((homework) => homework.students.filter((s) => s.id === id));
+    const percent = units ? Math.round((done / units) * 100) : 0;
+    return h('div', { class: 'child' }, h('strong', {}, `${name} 요약`),
+      h('p', { class: 'row' }, h('span', { class: 'grow' }, '진도율'), h('b', {}, `${percent}%`)), progressBar(percent, '#7ea6f8'),
+      h('p', { class: 'row' }, h('span', { class: 'grow' }, '과제'), h('b', {}, `${mine.length}개 중 ${mine.filter((s) => s.status === 'confirmed').length}개 완료`)));
+  }));
+}
+
+export function progressBar(percent, color) {
+  const fill = h('span', { color });
+  fill.style.width = `${percent}%`;
+  return h('div', { class: 'progress', role: 'img', 'aria-label': `진도율 ${percent}%` }, fill);
 }
 
 export async function logout() {

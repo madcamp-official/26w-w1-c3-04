@@ -118,9 +118,10 @@ export function authRoutes({ db, google, baseUrl }) {
     res.redirect(user.role === 'teacher' || joined.rowCount ? '/home' : '/invite');
   });
 
-  router.get('/api/me', requireRole('teacher', 'student', 'parent'), (req, res) => {
-    const { name, role, email, photo_url: photoUrl } = req.user;
-    res.json({ name, role, email, photoUrl });
+  router.get('/api/me', requireRole('teacher', 'student', 'parent'), async (req, res) => {
+    const { id, name, role, email, photo_url: photoUrl } = req.user;
+    const { rows } = await db.query('SELECT 1 FROM notifications WHERE user_id = $1 AND read_at IS NULL LIMIT 1', [id]);
+    res.json({ name, role, email, photoUrl, unread: rows.length > 0 });
   });
 
   router.post('/api/logout', async (req, res) => {

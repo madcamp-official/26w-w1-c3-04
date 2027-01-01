@@ -3,9 +3,14 @@ import express from 'express';
 import path from 'node:path';
 import { authRoutes, loadUser } from './src/auth.js';
 import { UserError } from './src/errors.js';
+import { feedbackRoutes } from './src/feedbacks.js';
+import { fileRoutes } from './src/files.js';
 import { groupRoutes } from './src/groups.js';
+import { homeworkRoutes } from './src/homeworks.js';
 import { inviteRoutes } from './src/invites.js';
 import { lessonRoutes } from './src/lessons.js';
+import { notificationRoutes } from './src/notifications.js';
+import { progressRoutes } from './src/progress.js';
 import { requestRoutes } from './src/requests.js';
 
 const publicDir = path.join(import.meta.dirname, 'public');
@@ -28,6 +33,11 @@ export function createApp({ db, google, baseUrl }) {
   app.use('/api/invites', inviteRoutes({ db }));
   app.use('/api/lessons', lessonRoutes({ db }));
   app.use('/api/requests', requestRoutes({ db }));
+  app.use('/api/homeworks', homeworkRoutes({ db }));
+  app.use('/api/files', fileRoutes({ db }));
+  app.use('/api/progress', progressRoutes({ db }));
+  app.use('/api/feedbacks', feedbackRoutes({ db }));
+  app.use('/api/notifications', notificationRoutes({ db }));
 
   // 위에서 처리하지 못한 주소
   app.use('/api', (req, res) => {
@@ -42,7 +52,7 @@ export function createApp({ db, google, baseUrl }) {
     if (res.headersSent) return next(error);
     const status = error.status >= 400 && error.status < 500 ? error.status : 500;
     if (status === 500) console.error(error);
-    const message = error instanceof UserError ? error.message : status === 500 ? '잠시 문제가 생겼어요. 다시 시도해 주세요.' : '요청이 올바르지 않아요.';
+    const message = status === 413 ? '파일은 하나에 10MB까지 올릴 수 있어요.' : error instanceof UserError ? error.message : status === 500 ? '잠시 문제가 생겼어요. 다시 시도해 주세요.' : '요청이 올바르지 않아요.';
     res.status(status).json({ error: message, ...(error instanceof UserError && error.extra) });
   });
   return app;

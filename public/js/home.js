@@ -1,7 +1,8 @@
-// 홈. 이번 달 달력과 다음 수업, 수업 그룹, (학생과 학부모는) 변경 요청을 보여 준다.
-import { api, DAYS, dot, h, run, startPage, timeText } from './common.js';
-import { addDays, dayNumber, firstDay, lastDay, monthText, nearText, today, weekday } from './dates.js';
+// 홈. 달력과 다음 수업, 진도, 과제, 피드백을 한눈에 보여 준다.
+import { api, DAYS, dot, h, progressBar, run, startPage, timeText } from './common.js';
+import { addDays, dateText, dayNumber, firstDay, lastDay, monthText, nearText, today, weekday } from './dates.js';
 import { requestTile, timeRange } from './schedule.js';
+import { badge, byDue, cardLink, homeworkBadge, isFinished, progressOf } from './study.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -22,6 +23,79 @@ const lessonTile = (label, lesson, dark) => h('a', { class: `tile lesson-tile ${
   h('span', {}, `${nearText(lesson.date)} ${timeRange(lesson)}`),
   h('small', {}, lesson.pending ? '변경 요청 중' : lesson.place?.name ?? '장소 미정'));
 
+// 위는 이름, 아래는 내역, 오른쪽은 상태
+const line = (name, detail, state, href) => h('a', { class: 'item small', href },
+  h('div', { class: 'grow' }, h('strong', {}, name), h('p', { class: 'sub clip' }, detail)), state);
+
+const percentRow = (name, one, color) => {
+  const { percent } = progressOf(one);
+  return h('div', { class: 'percent-row' }, h('span', { class: 'clip' }, name), progressBar(percent, color), h('strong', {}, `${percent}%`));
+};
+
+// 과제: 할 일이 남은 것부터 마감 순서로 보여 준다.
+function drawHomeworks(homeworks, role) {
+  const items = [...homeworks.filter((homework) => !isFinished(homework)).sort(byDue), ...homeworks.filter(isFinished)]
+    .flatMap((homework) => homework.students.map((student) => ({ homework, student }))).slice(0, role === 'teacher' ? 7 : 4);
+  const names = new Set(items.map(({ student }) => student.id)); // 자녀가 둘 이상이면 이름도 보여 준다
+  $('#homeworks').replaceChildren(...items.map(({ homework, student }) => (role === 'teacher'
+    ? line(student.name, homework.title, homeworkBadge(homework, student), `/homework-detail?id=${homework.id}`)
+    : line(homework.title, `${names.size > 1 ? `${student.name}, ` : ''}${nearText(homework.date)}까지`, homeworkBadge(homework, student), `/submit?id=${homework.id}&student=${student.id}`))));
+  if (!items.length) $('#homeworks').append(h('p', { class: 'sub' }, '아직 과제가 없어요.'));
+}
+
+// 교사: 그룹마다 학생별 진도, 그룹 진도, 마지막 수업의 피드백을 썼는지
+function drawTeacher(groups, progress, { children, feedbacks }) {
+  $('#groups-link').href = '/groups';
+  $('#groups-link h2').textContent = '수업 그룹';
+  $('#groups').replaceChildren(...progress.map((group) => h('div', { class: 'group-line' },
+    h('div', { class: 'row' }, dot(group.color), h('strong', { class: 'grow clip' }, group.name),
+      h('span', { class: 'sub' }, timeText(groups.find((g) => g.id === group.groupId).times))),
+    group.students.length ? group.students.map((student) => percentRow(student.name, { ...group, students: [student] }, group.color))
+      : h('p', { class: 'sub' }, '아직 참여한 학생이 없어요.'))));
+  $('#progress-card').hidden = false;
+  $('#progress').replaceChildren(...progress.map((group) => {
+    const { percent, count, total } = progressOf(group);
+    return h('a', { class: 'plain', href: `/progress?groupId=${group.groupId}` },
+      h('div', { class: 'row' }, dot(group.color), h('strong', { class: 'grow' }, group.name), h('strong', {}, `${percent}%`), h('span', { class: 'sub' }, `${count}/${total}`)),
+      progressBar(percent, group.color));
+  }));
+  const wait = (child) => child.requested || (child.lessonDate && !child.written);
+  const lines = [...children].sort((a, b) => wait(b) - wait(a) || b.requested - a.requested).slice(0, 7);
+  $('#last-card').replaceChildren(cardLink('피드백', '/feedback'), h('div', { class: 'list' }, lines.map((child) => {
+    const last = feedbacks.find((f) => f.studentId === child.studentId && f.groupId === child.groupId);
+    return line(child.student, wait(child) && child.lessonDate ? `${dateText(child.lessonDate)} 수업` : last?.title ?? '아직 수업 전',
+      child.requested ? badge('요청 받음', 'warn') : wait(child) ? badge('피드백 전', 'line') : child.written || last ? badge('피드백 완료', 'ok') : null,
+      `/feedback?groupId=${child.groupId}&studentId=${child.studentId}`);
+  })));
+  if (!children.length) $('#last-card').append(h('p', { class: 'sub' }, '아직 참여한 학생이 없어요.'));
+}
+
+// 학생과 학부모: 진도율과 지금 배우는 단원, 지난 수업(학생) 또는 피드백(학부모)
+function drawFamily(groups, progress, requests, feedback, past) {
+  const cards = progress.flatMap((group) => group.students.map((student) => ({ ...group, students: [student] })));
+  const many = new Set(cards.map((card) => card.students[0].id)).size > 1;
+  $('#groups').replaceChildren(...cards.map((card) => {
+    const { percent, count, total, current } = progressOf(card);
+    return h('div', { class: 'group-line' },
+      h('div', { class: 'row' }, dot(card.color), h('strong', { class: 'grow' }, many ? `${card.students[0].name} · ${card.name}` : card.name),
+        h('span', { class: 'sub' }, `${groups.find((g) => g.id === card.groupId).teacher} 선생님`)),
+      h('div', { class: 'row' }, h('strong', { class: 'percent' }, `${percent}%`), h('span', { class: 'sub' }, total ? `${total}단원 중 ${count}단원` : '아직 단원이 없어요')),
+      progressBar(percent, card.color),
+      current ? h('div', { class: 'row' }, h('span', { class: 'grow' }, current.title), badge('진행 중', 'info')) : null);
+  }));
+  $('#request-card').hidden = false;
+  $('#requests').replaceChildren(...requests.slice(0, 2).map((request) => requestTile(request, request.mine ? '내 요청' : request.who)));
+  if (!requests.length) $('#requests').append(h('p', { class: 'sub' }, '아직 보낸 요청이 없어요.'));
+
+  const tile = (title, date, text, href) => h('a', { class: 'tile plain', href },
+    h('div', { class: 'row' }, h('strong', { class: 'grow clip' }, title), h('span', { class: 'sub' }, dateText(date))), h('p', { class: 'sub clip' }, text));
+  const tiles = feedback ? feedback.feedbacks.slice(0, 3).map((f) => tile(f.title, f.date, f.body, '/feedback'))
+    : past.filter((lesson) => lesson.ended && lesson.sharedNote).reverse().slice(0, 3)
+      .map((lesson) => tile(lesson.name, lesson.date, lesson.sharedNote, `/lesson?id=${lesson.id}`));
+  $('#last-card').replaceChildren(feedback ? cardLink('피드백', '/feedback') : h('h2', {}, '지난 수업'),
+    tiles.length ? h('div', { class: 'stack small' }, tiles) : h('p', { class: 'sub' }, feedback ? '아직 받은 피드백이 없어요.' : '최근 한 달 동안 선생님이 쓴 수업 내용이 없어요.'));
+}
+
 run(null, async () => {
   const me = await startPage('홈');
   const teacher = me.role === 'teacher';
@@ -29,38 +103,34 @@ run(null, async () => {
   $('h1').textContent = `안녕하세요, ${me.name}${title}`;
 
   const from = firstDay(today());
-  const [groups, all, requests] = await Promise.all([
-    api('GET', '/groups'), api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`), api('GET', '/requests')]);
+  const [groups, all, requests, progress, homeworks, feedback, past] = await Promise.all([
+    api('GET', '/groups'), api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`), api('GET', '/requests'),
+    api('GET', '/progress'), api('GET', '/homeworks'),
+    me.role === 'student' ? null : api('GET', '/feedbacks'),
+    me.role === 'student' ? api('GET', `/lessons?from=${addDays(today(), -30)}&to=${today()}`) : null,
+  ]);
   const lessons = all.filter((lesson) => lesson.status !== 'canceled');
   const coming = lessons.filter((lesson) => !lesson.ended);
   const todays = lessons.filter((lesson) => lesson.date === today());
   const pending = requests.filter((request) => request.status === 'pending');
 
   $('#summary').append(todays.length ? `오늘은 수업이 ${todays.length}개 있어요. ` : '오늘은 수업이 없어요. ');
-  if (teacher) {
-    if (pending.length) $('#summary').append(h('a', { href: '/requests' }, `답할 요청이 ${pending.length}개 있어요.`));
-    if (groups.length) $('#actions').append(h('a', { class: 'button white', href: '/lesson-new' }, '+ 수업 등록'));
-  } else {
-    $('#request-card').hidden = false;
-    $('#requests').replaceChildren(...requests.slice(0, 2).map((request) => requestTile(request, request.mine ? '내 요청' : request.who)));
-    if (!requests.length) $('#requests').append(h('p', { class: 'sub' }, '아직 보낸 요청이 없어요.'));
-  }
+  if (teacher && pending.length) $('#summary').append(h('a', { href: '/requests' }, `답할 요청이 ${pending.length}개 있어요.`));
+  if (teacher && groups.length) $('#actions').append(h('a', { class: 'button white', href: '/lesson-new' }, '+ 수업 등록'));
 
   $('#month').replaceChildren(...smallMonth(lessons));
   $('#next').replaceChildren(...coming.slice(0, 2).map((lesson, i) => lessonTile(i ? '그다음 수업' : '바로 다음 수업', lesson, i === 0)));
   if (!coming.length) $('#next').append(h('p', { class: 'sub' }, '다가오는 수업이 없어요.'));
 
-  $('#groups').replaceChildren(
-    ...groups.map((group) => h('div', { class: 'tile' },
-      h('div', { class: 'row' }, dot(group.color), h('strong', { class: 'grow' }, group.name),
-        teacher ? h('span', { class: 'sub' }, `학생 ${group.students.length}명`) : null),
-      h('p', {}, timeText(group.times)),
-      h('p', { class: 'sub' }, [teacher ? null : `${group.teacher} 선생님`, group.place?.name].filter(Boolean).join(' · ')))),
-  );
   if (!groups.length) {
     $('#groups').append(
       h('p', { class: 'sub' }, teacher ? '아직 수업 그룹이 없어요. 그룹을 만들고 학생을 초대해 보세요.' : '아직 참여한 수업이 없어요.'),
       h('a', { class: 'button big', href: teacher ? '/group-new' : '/invite' }, teacher ? '그룹 만들기' : '초대 코드 입력'),
     );
+    return;
   }
+  $('#bottom').hidden = false;
+  drawHomeworks(homeworks, me.role);
+  if (teacher) drawTeacher(groups, progress, feedback);
+  else drawFamily(groups, progress, requests, feedback, past);
 });
