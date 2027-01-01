@@ -1,10 +1,11 @@
-// 일정 변경 요청 (학생, 학부모). 바꿀 수업과 시간을 골라 선생님에게 보낸다.
+// 바꿀 수업과 시간을 골라 보낸다. 학생과 학부모는 선생님에게 요청하고, 교사는 학생과 학부모에게 제안한다.
 import { api, DAYS, h, run, startPage } from './common.js';
 import { addDays, dateText, dayNumber, monday, toMinutes, today } from './dates.js';
-import { compareBars, drawSlots, field, loadAvailability, requestTile, scheduleBox, timeRange } from './schedule.js';
+import { askReject, compareBars, drawSlots, field, loadAvailability, requestTile, scheduleBox, senderText, sentTile, timeRange } from './schedule.js';
 
 const $ = (selector) => document.querySelector(selector);
 const form = $('#form');
+let teacher;
 let lesson; // 바꿀 수업
 let day; // 요청할 날짜
 let slot; // 요청할 시간. 아직 안 골랐으면 null
@@ -20,15 +21,12 @@ async function load() {
   const [lessons, requests] = await Promise.all([
     api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`), api('GET', '/requests')]);
 
-  $('#sent').replaceChildren(...requests.slice(0, 10).map((request) => requestTile(request, request.mine ? '내 요청' : request.who,
-    request.mine && request.status === 'pending' ? h('button', {
-      type: 'button', class: 'button light',
-      onclick: (event) => run(event.currentTarget, async () => {
-        await api('POST', `/requests/${request.id}/cancel`);
-        await load();
-      }),
-    }, '요청 취소') : null)));
-  if (!requests.length) $('#sent').append(h('p', { class: 'sub' }, '아직 보낸 요청이 없어요.'));
+  const offers = requests.filter((request) => request.fromTeacher && !request.mine && request.status === 'pending');
+  const sent = requests.filter((request) => !offers.includes(request) && (!teacher || request.fromTeacher));
+  $('#offer-card').hidden = !offers.length;
+  $('#offers').replaceChildren(...offers.map(offerTile));
+  $('#sent').replaceChildren(...sent.slice(0, 10).map((request) => sentTile(request, load)));
+  if (!sent.length) $('#sent').append(h('p', { class: 'sub' }, `아직 보낸 ${teacher ? '제안이' : '요청이'} 없어요.`));
 
   const choices = lessons.filter((l) => l.status !== 'canceled' && !l.pending && !l.started);
   const wanted = new URLSearchParams(location.search).get('lessonId');
@@ -47,9 +45,22 @@ async function load() {
     boxes, compare,
     field('장소', { name: 'place', maxlength: 80, placeholder: '장소 이름', oninput: drawBoxes }),
     h('label', { class: 'field' }, '이유 (선택)', reason),
-    submit, h('p', { class: 'sub center' }, '선생님이 승인하면 일정이 바뀌어요.'));
+    submit, h('p', { class: 'sub center' }, teacher ? '학생이나 학부모가 답해요. 학생이 여러 명이면 모두 동의해야 일정이 바뀌어요.' : '선생님이 승인하면 일정이 바뀌어요.'));
   pickLesson(first);
 }
+
+// 선생님의 제안에 답한다.
+const offerTile = (request) => requestTile(request, senderText(request),
+  request.reason ? h('p', { class: 'note' }, request.reason) : null,
+  request.canAnswer ? h('div', { class: 'row wrap dialog-buttons' },
+    h('button', { type: 'button', class: 'button light', onclick: () => askReject(request, load) }, '거절'),
+    h('button', {
+      type: 'button', class: 'button',
+      onclick: (event) => run(event.currentTarget, async () => {
+        await api('POST', `/requests/${request.id}/approve`);
+        await load();
+      }),
+    }, '동의하기')) : h('p', { class: 'sub' }, '동의했어요. 다른 학생의 답을 기다리고 있어요.'));
 
 function pickLesson(next) {
   lesson = next;
@@ -116,6 +127,14 @@ form.addEventListener('submit', (event) => {
 });
 
 run(null, async () => {
-  await startPage('일정 조율', { only: ['student', 'parent'] });
+  teacher = (await startPage('일정 조율')).role === 'teacher';
+  if (teacher) {
+    document.title = '일정 변경 제안 | TutorLog';
+    $('h1').textContent = '일정 변경 제안';
+    $('#sent-title').textContent = '보낸 제안';
+    $('#slot-card h2').textContent = '제안하고 싶은 시간';
+    submit.textContent = '변경 제안 보내기';
+    reason.placeholder = '그날 제가 다른 일정이 있어요.';
+  }
   await load();
 });

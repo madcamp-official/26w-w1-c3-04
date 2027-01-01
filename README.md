@@ -111,7 +111,8 @@
 | places | 수업 장소 |
 | lessons | 수업 한 번 (날짜, 시간, 장소, 수업 내용) |
 | lesson_private_memos | 선생님만 보는 비공개 메모 |
-| change_requests | 학생과 학부모의 일정 변경 요청 |
+| change_requests | 학생과 학부모의 일정 변경 요청, 교사의 일정 변경 제안 |
+| change_answers | 교사의 제안에 동의한 학생 |
 | homeworks | 과제 |
 | submissions | 학생마다 하나씩 생기는 과제 제출 칸과 상태 |
 | files | 과제의 참고 파일과 제출 파일 (내용까지 저장) |
@@ -165,10 +166,10 @@
 | PUT | /api/calendar/settings | 내보내기, 가져오기, 저장할 캘린더 바꾸기 | `{ pushEnabled, pullEnabled, calendarId }` | 바뀐 설정 | 로그인 |
 | GET | /api/calendar/google-events | 내 Google 개인 일정 (70일까지) | 주소 뒤에 `from`, `to` | 일정 목록 | 로그인 |
 | DELETE | /api/calendar/connection | 연결 해제 | 없음 | `{ ok }` | 로그인 |
-| GET | /api/requests | 변경 요청 목록. 교사는 받은 것, 나머지는 본인과 가족이 보낸 것 | 없음 | 요청 목록 | 로그인 |
-| POST | /api/requests | 일정 변경 요청 | `{ lessonId, date, start, end, place, reason }` (`place`는 장소 이름) | `{ id }` | 학생, 학부모 |
-| POST | /api/requests/:id/approve | 승인. 시간을 보내면 그 시간으로 승인 | `{}` 또는 `{ date, start, end, force }` | `{ ok }` | 만든 교사 |
-| POST | /api/requests/:id/reject | 거절 | `{ reason }` | `{ ok }` | 만든 교사 |
+| GET | /api/requests | 변경 요청과 제안 목록. 교사는 자기 그룹의 것, 나머지는 본인과 가족이 보낸 것과 교사의 제안. `canAnswer`가 true면 내가 답할 차례 | 없음 | 요청 목록 | 로그인 |
+| POST | /api/requests | 일정 변경 요청 (교사가 보내면 제안) | `{ lessonId, date, start, end, place, reason }` (`place`는 장소 이름) | `{ id }` | 로그인 |
+| POST | /api/requests/:id/approve | 승인. 교사는 시간을 보내면 그 시간으로 승인. 교사의 제안은 그룹의 학생이 모두 동의하면 바뀜(`done`) | `{}` 또는 `{ date, start, end, force }` | `{ ok, done }` | 요청은 만든 교사, 제안은 학생과 학부모 |
+| POST | /api/requests/:id/reject | 거절 | `{ reason }` | `{ ok }` | 요청은 만든 교사, 제안은 학생과 학부모 |
 | POST | /api/requests/:id/cancel | 보낸 요청 취소 | 없음 | `{ ok }` | 보낸 사람 |
 | GET | /api/homeworks | 과제 목록. 학생은 본인, 학부모는 자녀의 상태만 들어 있음 | 없음 | 과제 목록 | 로그인 |
 | GET | /api/homeworks/:id | 과제 상세와 파일 목록 | 없음 | 과제 | 그룹에 참여한 사람 |

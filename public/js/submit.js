@@ -11,7 +11,7 @@ run(null, async () => {
   const homework = await api('GET', `/homeworks/${id}`);
   const child = homework.students.find((s) => s.id === query.get('student')) ?? homework.students[0];
   const editable = me.role === 'student' && child.status !== 'confirmed';
-  document.querySelector('h1').textContent = editable ? '과제 제출' : '과제';
+  document.querySelector('h1').textContent = !editable ? '과제' : child.status === 'submitted' ? '과제 수정' : '과제 제출';
 
   const top = [
     h('div', { class: 'row wrap' },
@@ -43,7 +43,7 @@ run(null, async () => {
       await api('POST', `/homeworks/${id}/submission`, { memo: memo.value, fileIds: await picker.upload(`/homeworks/${id}/submission/files`) });
       location.href = '/homework';
     }),
-  }, child.submittedDate ? '다시 제출하기' : '제출하기');
+  }, { submitted: '수정하기', redo: '다시 제출하기' }[child.status] ?? '제출하기');
   content.append(h('section', { class: 'card' }, top,
     h('h3', {}, '사진과 파일'), picker.element,
     h('label', { class: 'field' }, '선생님께 남길 말 (선택)', memo), h('div', { class: 'row end' }, submit)));

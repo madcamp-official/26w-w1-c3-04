@@ -1,5 +1,5 @@
 // 일정 화면들이 함께 쓰는 조각: 시간 비교 막대, 가능한 시간 목록, 장소 칸, 요청 카드.
-import { api, dot, h } from './common.js';
+import { api, ask, dot, h, run } from './common.js';
 import { dateText, toMinutes } from './dates.js';
 
 export const timeRange = ({ start, end }) => `${start} – ${end}`;
@@ -103,12 +103,36 @@ export const changeText = (request) => [
     ? h('p', { class: 'sub' }, `장소: ${request.old.place ?? '미정'} → ${request.new.place ?? '미정'}`) : null,
 ];
 
+// 이 요청을 누가 보냈는지. 교사의 것은 제안, 학생과 학부모의 것은 요청이라고 부른다.
+export const senderText = (request) => (request.fromTeacher ? (request.mine ? '내 제안' : '선생님의 제안') : request.mine ? '내 요청' : request.who);
+
 // 보낸 요청이나 지난 요청 한 건. 다른 내용은 children으로 덧붙인다.
 export const requestTile = (request, who, ...children) => h('div', { class: 'tile' },
   h('div', { class: 'row' }, h('strong', { class: 'grow' }, who), statusBadge(request.status)),
   h('div', { class: 'row' }, dot(request.color), request.name),
   changeText(request),
+  request.fromTeacher && request.status === 'pending' && request.students > 1
+    ? h('p', { class: 'sub' }, `학생 ${request.students}명 중 ${request.agreed}명이 동의했어요.`) : null,
   request.rejectReason ? h('p', {}, `답: ${request.rejectReason}`) : null, ...children);
+
+// 내가 보낸 요청이나 제안. 답이 오기 전이면 취소할 수 있다.
+export const sentTile = (request, reload) => requestTile(request, senderText(request),
+  request.mine && request.status === 'pending' ? h('button', {
+    type: 'button', class: 'button light',
+    onclick: (event) => run(event.currentTarget, async () => {
+      await api('POST', `/requests/${request.id}/cancel`);
+      await reload();
+    }),
+  }, request.fromTeacher ? '제안 취소' : '요청 취소') : null);
+
+// 거절할 때 이유를 물어본다.
+export function askReject(request, reload) {
+  const reason = h('textarea', { rows: 3, maxlength: 300, placeholder: '그날은 다른 일정이 있어요.' });
+  ask(`${request.fromTeacher ? '제안' : '요청'}을 거절할까요?`, '수업은 지금 일정 그대로 남아요.', [['거절하기', async () => {
+    await api('POST', `/requests/${request.id}/reject`, { reason: reason.value });
+    await reload();
+  }]], [h('label', { class: 'field' }, '이유 (선택, 보낸 사람에게 보여요)', reason)]);
+}
 
 // 지금 일정과 바꿀 일정을 나란히 보여 준다.
 export const scheduleBox = (label, time, place, selected) => h('div', { class: `tile ${selected ? 'selected' : ''}` },

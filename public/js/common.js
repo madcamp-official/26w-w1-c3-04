@@ -58,6 +58,7 @@ const ICONS = {
   progress: 'M5 21V12M12 21V4M19 21V9M3 21h18',
   feedback: 'M4 4h16v13H10l-4 4v-4H4z',
   down: 'M6 9l6 6 6-6',
+  close: 'M6 6l12 12M18 6L6 18',
   ticket: 'M3 7h18v4a2 2 0 0 0 0 3v4H3v-4a2 2 0 0 0 0-3zM14 7v11',
 };
 export function icon(name) {
@@ -113,17 +114,26 @@ export async function run(button, work, message = document.querySelector('.messa
 }
 
 // 되돌리기 어려운 일은 한 번 더 물어본다. buttons는 [글자, 할 일]의 목록이다.
-// 할 일이 실패하면 창을 닫지 않고 창 안에 이유를 보여 준다.
+// 오른쪽 위의 X나 창 바깥을 누르면 닫힌다. 할 일이 실패하면 창을 닫지 않고 창 안에 이유를 보여 준다.
 export function ask(title, text, buttons, extra = []) {
   const message = h('p', { class: 'message', role: 'alert', hidden: true });
-  const dialog = h('dialog', { class: 'card', 'aria-label': title, onclose() { dialog.remove(); } },
+  const isOutside = ({ clientX, clientY }) => {
+    const box = dialog.getBoundingClientRect();
+    return clientX < box.left || clientX > box.right || clientY < box.top || clientY > box.bottom;
+  };
+  let pressedOutside = false; // 글자를 끌어서 고르다가 바깥에서 손을 떼도 닫히지 않게 한다
+  const dialog = h('dialog', {
+    class: 'card', 'aria-label': title, onclose() { dialog.remove(); },
+    onpointerdown(event) { pressedOutside = event.target === dialog && isOutside(event); },
+    onclick(event) { if (pressedOutside && event.target === dialog && isOutside(event)) dialog.close(); },
+  },
     h('h2', {}, title), text ? h('p', { class: 'sub' }, text) : null, extra, message,
-    h('div', { class: 'row wrap' },
-      h('button', { type: 'button', class: 'button light grow', onclick: () => dialog.close() }, '닫기'),
+    h('div', { class: 'row wrap dialog-buttons' },
       buttons.map(([label, work]) => h('button', {
-        type: 'button', class: 'button grow',
+        type: 'button', class: 'button',
         onclick: (event) => run(event.currentTarget, async () => { await work(); dialog.close(); }, message),
-      }, label))));
+      }, label))),
+    h('button', { type: 'button', class: 'close', 'aria-label': '닫기', autofocus: !extra.length, onclick: () => dialog.close() }, icon('close')));
   document.body.append(dialog);
   dialog.showModal();
 }
@@ -164,9 +174,9 @@ export async function startPage(current, { only } = {}) {
         avatar(me.name, me.photoUrl), h('span', { class: 'grow' }, h('strong', {}, me.name), h('small', {}, ROLE_NAMES[me.role]))),
       h('a', { class: 'bell', href: '/notifications', 'aria-label': me.unread ? '알림, 새 알림 있음' : '알림', 'aria-current': current === '알림' ? 'page' : null },
         icon('bell'), me.unread ? h('span', { class: 'new' }) : null)),
+    me.role === 'parent' ? h('div', { id: 'children' }) : '', // 자녀 요약은 프로필 바로 아래
     ...menus.map(link),
     ...(teacher ? [groupMenu(current, study, link)] : [...study, ['초대 코드 입력', '/invite', 'ticket']].map(link)),
-    h('div', { id: 'children' }),
   );
   if (me.role === 'parent') showChildren().catch(() => {}); // 요약을 못 불러와도 화면은 쓸 수 있다
   return me;
@@ -188,7 +198,7 @@ function groupMenu(current, study, link) {
     h('div', { class: 'menu-head' }, link(['수업 그룹', '/groups', 'users']), toggle), list);
 }
 
-// 학부모 메뉴 아래의 자녀 요약
+// 학부모 프로필 아래의 자녀 요약
 async function showChildren() {
   const [groups, homeworks] = await Promise.all([api('GET', '/progress'), api('GET', '/homeworks')]);
   const children = new Map();

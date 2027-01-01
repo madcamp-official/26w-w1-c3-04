@@ -29,6 +29,8 @@ async function findHomework(db, userId, id) {
   return rows[0];
 }
 
+const CONFIRMED = '선생님이 과제를 확인했어요'; // 확인 완료 알림의 제목
+
 const homeworkId = (req) => readId(req.params.id, '과제를 찾을 수 없어요.');
 
 function readHomework(body) {
@@ -181,9 +183,15 @@ export function homeworkRoutes({ db }) {
       await tx.query('UPDATE submissions SET status = $2, redo_note = $3, reviewed_at = now() WHERE id = $1', [
         target.submissionId, status, note,
       ]);
+      // 확인 완료를 눌렀다가 보완을 요청하면, 앞서 보낸 "확인했어요" 알림은 지우고 보완 알림만 남긴다.
+      if (status === 'redo') {
+        await tx.query("DELETE FROM notifications WHERE user_id = $1 AND type = 'homework' AND link = $2 AND title = $3", [
+          target.id, `/submit?id=${homework.id}`, CONFIRMED,
+        ]);
+      }
       await notify(tx, [target.id], {
         type: 'homework', link: `/submit?id=${homework.id}`,
-        title: status === 'redo' ? '보완할 과제가 있어요' : '선생님이 과제를 확인했어요',
+        title: status === 'redo' ? '보완할 과제가 있어요' : CONFIRMED,
         body: note ? `${homework.title}: ${note}` : homework.title,
       });
     });

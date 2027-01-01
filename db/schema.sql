@@ -152,6 +152,14 @@ CREATE TABLE change_requests (
 );
 CREATE UNIQUE INDEX one_pending_request ON change_requests(lesson_id) WHERE status = 'pending';
 
+-- 선생님이 제안한 일정에 동의한 학생. 그룹의 학생이 모두 동의하면 일정이 바뀐다
+CREATE TABLE change_answers (
+  request_id bigint NOT NULL REFERENCES change_requests(id) ON DELETE CASCADE,
+  student_id bigint NOT NULL REFERENCES users(id), -- 학부모가 대신 답하면 그 자녀
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (request_id, student_id)
+);
+
 -- ===== 2단계: 과제, 진도, 피드백, 알림 =====
 
 -- 과제
