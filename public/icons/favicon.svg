@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="과제 플래너 파비콘 (무채색)">
+  <!-- Flat solid matte charcoal squircle container (no gradient) -->
+  <rect width="64" height="64" rx="15" fill="#18181B"/>
+
+  <!-- Minimal white notebook sheet -->
+  <rect x="13" y="15" width="38" height="38" rx="6" fill="#FFFFFF"/>
+
+  <!-- Two clean top binding cutouts & tabs (optimized for 16px-32px) -->
+  <circle cx="23.5" cy="17.5" r="4" fill="#18181B"/>
+  <circle cx="40.5" cy="17.5" r="4" fill="#18181B"/>
+  <rect x="21.5" y="10" width="4" height="9" rx="2" fill="#E4E4E7"/>
+  <rect x="38.5" y="10" width="4" height="9" rx="2" fill="#E4E4E7"/>
+
+  <!-- Bold monochrome checklist rows -->
+  <path d="M19 28.5 L21.8 31.3 L26.8 26" stroke="#18181B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="31" y="27" width="14" height="3.5" rx="1.2" fill="#D4D4D8"/>
+
+  <path d="M19 39.5 L21.8 42.3 L26.8 37" stroke="#18181B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="31" y="38" width="10" height="3.5" rx="1.2" fill="#D4D4D8"/>
+
+  <!-- Monochrome completion badge with white ring -->
+  <circle cx="48" cy="48" r="12.5" fill="#FFFFFF"/>
+  <circle cx="48" cy="48" r="9.8" fill="#18181B"/>
+  <path d="M43.8 48.2 L46.8 51.2 L52.5 45.2" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

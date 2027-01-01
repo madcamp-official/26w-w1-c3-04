@@ -1,0 +1,45 @@
+// 어떤 주소로 요청이 오면 무엇을 보내 줄지 정하는 파일.
+import express from 'express';
+import path from 'node:path';
+import { authRoutes, loadUser } from './src/auth.js';
+import { UserError } from './src/errors.js';
+import { groupRoutes } from './src/groups.js';
+import { inviteRoutes } from './src/invites.js';
+
+const publicDir = path.join(import.meta.dirname, 'public');
+
+export function createApp({ db, google, baseUrl }) {
+  const app = express();
+  app.use(express.json());
+
+  // public 폴더의 파일을 그대로 보여 준다. /login 은 public/login.html 을 뜻한다.
+  app.use(express.static(publicDir, { extensions: ['html'] }));
+
+  // 서버가 살아 있는지 확인하는 주소
+  app.get('/api/health', (req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.use(loadUser(db));
+  app.use(authRoutes({ db, google, baseUrl }));
+  app.use('/api/groups', groupRoutes({ db }));
+  app.use('/api/invites', inviteRoutes({ db }));
+
+  // 위에서 처리하지 못한 주소
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: '없는 API 주소예요.' });
+  });
+  app.use((req, res) => {
+    res.status(404).sendFile(path.join(publicDir, '404.html'));
+  });
+
+  // 오류가 나면 여기로 온다. 4로 시작하는 번호는 요청이 잘못된 것, 500은 서버 문제다.
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+    if (status === 500) console.error(error);
+    const message = error instanceof UserError ? error.message : status === 500 ? '잠시 문제가 생겼어요. 다시 시도해 주세요.' : '요청이 올바르지 않아요.';
+    res.status(status).json({ error: message });
+  });
+  return app;
+}
