@@ -140,8 +140,8 @@ export function formatGoogleEventForUi(event) {
   };
 }
 
-// 수업을 저장할 캘린더를 따로 골라도, 개인 일정은 기본 캘린더에서도 찾는다.
-const calendarsToRead = ({ calendarId }) => [...new Set(['primary', calendarId])];
+// 내보내기(Push)와 개인 일정·바쁜 시간 조회(Pull) 모두 사용자가 고른 대상 캘린더만 사용한다.
+export const calendarsToRead = ({ calendarId }) => (calendarId ? [calendarId] : []);
 
 export function createCalendarSync({ db, google, calendarClient, cipher }) {
   // 한 사람의 동기화가 동시에 두 번 돌면 같은 수업이 두 번 저장된다. 사람마다 한 줄로 세운다.
@@ -162,9 +162,9 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
 
   async function getConnection(userId) {
     const { rows } = await db.query(
-      `SELECT user_id AS "userId", calendar_id AS "calendarId", refresh_token_enc AS "refreshTokenEnc",
-              status, push_enabled AS "pushEnabled", pull_enabled AS "pullEnabled",
-              sync_token AS "syncToken", last_synced_at AS "lastSyncedAt"
+      `SELECT user_id AS "userId", calendar_id AS "calendarId", calendar_selected AS "calendarSelected",
+              refresh_token_enc AS "refreshTokenEnc", status, push_enabled AS "pushEnabled",
+              pull_enabled AS "pullEnabled", sync_token AS "syncToken", last_synced_at AS "lastSyncedAt"
        FROM google_calendars WHERE user_id = $1`,
       [userId],
     );
@@ -175,10 +175,11 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
     return cipher.decrypt(conn.refreshTokenEnc);
   }
 
-  async function withConnection(userId, work) {
+  async function withConnection(userId, work, { requireSelected = true } = {}) {
     if (!isConfigured()) return null;
     const conn = await getConnection(userId);
     if (!conn || conn.status !== 'connected') return null;
+    if (requireSelected && !conn.calendarSelected) return null;
     let refreshToken;
     try {
       refreshToken = decryptToken(conn);
@@ -285,7 +286,7 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
       `SELECT DISTINCT gc.user_id AS id
        FROM google_calendars gc
        JOIN class_groups g ON g.id = $1
-       WHERE gc.status = 'connected' AND gc.push_enabled = true
+       WHERE gc.status = 'connected' AND gc.calendar_selected = true AND gc.push_enabled = true
          AND (gc.user_id = g.teacher_id OR EXISTS (
            SELECT 1 FROM group_members gm
            WHERE gm.group_id = g.id AND gm.user_id = gc.user_id AND gm.revoked_at IS NULL))`,
@@ -463,6 +464,7 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
     const conn = await getConnection(userId);
     if (!conn) throw new UserError(400, '먼저 Google 캘린더를 연결해 주세요.');
     if (conn.status !== 'connected') throw new UserError(409, 'Google 캘린더 인증이 만료되었어요. 다시 연결해 주세요.');
+    if (!conn.calendarSelected) throw new UserError(409, '먼저 동기화할 대상 캘린더를 선택해 주세요.');
 
     const pullResult = await pullLessonsForUser(userId, role);
     const pushed = await pushLessonsForUser(userId);
@@ -504,7 +506,7 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
     const { rows: connections } = await db.query(
       `SELECT user_id AS "userId", calendar_id AS "calendarId", refresh_token_enc AS "refreshTokenEnc"
        FROM google_calendars
-       WHERE user_id = ANY($1::bigint[]) AND status = 'connected' AND pull_enabled = true`,
+       WHERE user_id = ANY($1::bigint[]) AND status = 'connected' AND calendar_selected = true AND pull_enabled = true`,
       [userIds],
     );
     if (!connections.length) return [];
@@ -581,15 +583,21 @@ export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, ca
       const tokenEnc = refreshToken ? cipher.encrypt(refreshToken) : existing?.refreshTokenEnc;
       if (!tokenEnc) return leave('/calendar?calendar_error=no_token');
 
+      const alreadySelected = Boolean(existing?.calendarSelected);
       await db.query(
-        `INSERT INTO google_calendars (user_id, calendar_id, refresh_token_enc, status, push_enabled, pull_enabled, sync_token)
-         VALUES ($1, 'primary', $2, 'connected', true, true, NULL)
+        `INSERT INTO google_calendars (user_id, calendar_id, calendar_selected, refresh_token_enc, status, push_enabled, pull_enabled, sync_token)
+         VALUES ($1, 'primary', false, $2, 'connected', true, true, NULL)
          ON CONFLICT (user_id)
          DO UPDATE SET refresh_token_enc = excluded.refresh_token_enc, status = 'connected', sync_token = NULL`,
         [req.user.id, tokenEnc],
       );
 
-      // 연결 직후 첫 동기화를 시도한다. 실패해도 연결 자체는 유지한다.
+      // 처음 연결한 경우에는 대상 캘린더를 먼저 선택할 수 있도록 자동 동기화를 실행하지 않는다.
+      if (!alreadySelected) {
+        return leave('/calendar?calendar_synced=select');
+      }
+
+      // 이미 대상 캘린더를 골라 둔 재연결이라면 바로 동기화를 이어간다.
       try {
         await calendarSync.syncUser(req.user.id, req.user.role);
       } catch (error) {
@@ -634,6 +642,7 @@ export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, ca
       connected: true,
       status: conn.status,
       calendarId: conn.calendarId,
+      calendarSelected: conn.calendarSelected,
       pushEnabled: conn.pushEnabled,
       pullEnabled: conn.pullEnabled,
       lastSyncedAt: conn.lastSyncedAt,
@@ -647,24 +656,24 @@ export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, ca
     if (!conn) throw new UserError(400, '먼저 Google 캘린더를 연결해 주세요.');
     const pushEnabled = typeof req.body?.pushEnabled === 'boolean' ? req.body.pushEnabled : conn.pushEnabled;
     const pullEnabled = typeof req.body?.pullEnabled === 'boolean' ? req.body.pullEnabled : conn.pullEnabled;
-    const calendarId = typeof req.body?.calendarId === 'string' && req.body.calendarId.trim()
-      ? req.body.calendarId.trim()
-      : conn.calendarId;
+    const hasCalendarId = typeof req.body?.calendarId === 'string' && req.body.calendarId.trim().length > 0;
+    const calendarId = hasCalendarId ? req.body.calendarId.trim() : conn.calendarId;
+    const calendarSelected = conn.calendarSelected || hasCalendarId || req.body?.calendarSelected === true;
     const calendarChanged = calendarId !== conn.calendarId;
 
     await db.transaction(async (tx) => {
       await tx.query(
         `UPDATE google_calendars
-         SET push_enabled = $2, pull_enabled = $3, calendar_id = $4,
-             sync_token = CASE WHEN $5 THEN NULL ELSE sync_token END
+         SET push_enabled = $2, pull_enabled = $3, calendar_id = $4, calendar_selected = $5,
+             sync_token = CASE WHEN $6 THEN NULL ELSE sync_token END
          WHERE user_id = $1`,
-        [req.user.id, pushEnabled, pullEnabled, calendarId, calendarChanged],
+        [req.user.id, pushEnabled, pullEnabled, calendarId, calendarSelected, calendarChanged],
       );
       if (calendarChanged) {
         await tx.query('DELETE FROM google_events WHERE user_id = $1', [req.user.id]);
       }
     });
-    res.json({ ok: true, pushEnabled, pullEnabled, calendarId });
+    res.json({ ok: true, pushEnabled, pullEnabled, calendarId, calendarSelected });
   });
 
   // 지금 양방향 동기화 실행

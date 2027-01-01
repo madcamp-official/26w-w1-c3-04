@@ -262,6 +262,7 @@ CREATE INDEX notifications_by_user ON notifications(user_id, created_at DESC);
 CREATE TABLE google_calendars (
   user_id           bigint PRIMARY KEY REFERENCES users(id),
   calendar_id       text NOT NULL,                 -- 수업을 저장할 캘린더
+  calendar_selected boolean NOT NULL DEFAULT false, -- 동기화 전 대상 캘린더 선택 완료 여부
   refresh_token_enc text NOT NULL,                 -- 반드시 암호화해서 저장
   status            text NOT NULL DEFAULT 'connected' CHECK (status IN ('connected','reconnect_needed')),
   push_enabled      boolean NOT NULL DEFAULT true, -- 수업을 Google에 자동 저장

@@ -17,6 +17,10 @@ const UPDATES = [
   [hasColumn('google_events', 'deleted_at'),
     'ALTER TABLE google_events ADD COLUMN IF NOT EXISTS deleted_at timestamptz;',
     'Google 캘린더에서 지운 수업을 표시할 칸을 만들었어요.'],
+  [hasColumn('google_calendars', 'calendar_selected'), `
+    ALTER TABLE google_calendars ADD COLUMN IF NOT EXISTS calendar_selected boolean NOT NULL DEFAULT true;
+    ALTER TABLE google_calendars ALTER COLUMN calendar_selected SET DEFAULT false;`,
+  'Google 캘린더 대상 선택 여부를 저장할 칸을 만들었어요.'],
   ["to_regclass('public.profile_photos') IS NOT NULL", `
     CREATE TABLE IF NOT EXISTS profile_photos (
       user_id    bigint PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
