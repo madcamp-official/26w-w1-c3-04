@@ -2,8 +2,8 @@
 
 교사, 학생, 학부모가 과외 일정, 과제, 진도, 피드백을 한곳에서 관리하는 웹 서비스입니다.
 
-> 지금 되는 것: Google 가입과 로그인, 초대 코드로 참여하기, 교사의 수업 그룹 관리
-> 다음에 만들 것: 배포, 수업 일정
+> 지금 되는 것: Google 가입과 로그인, 초대 코드로 참여하기, 교사의 수업 그룹 관리, 캘린더와 수업 등록, 일정 변경 요청과 승인
+> 다음에 만들 것: 배포, 과제, 진도, 피드백, 알림, Google Calendar 동기화
 
 내 컴퓨터에서 켜 보려면 [실행 방법](#실행-방법)을 보세요.
 
@@ -86,7 +86,7 @@
 - 테이블 전체: [db/schema.sql](db/schema.sql)
 - 연습용 예시 데이터(가상 인물): [db/seed.sql](db/seed.sql)
 
-### 로그인과 수업 그룹에 쓰는 테이블
+### 지금 쓰는 테이블
 
 | 테이블명 | 설명 |
 |---|---|
@@ -98,6 +98,9 @@
 | invite_codes | 초대 코드 (학생용은 그룹마다, 학부모용은 자녀마다 하나) |
 | group_times | 그룹의 정규 수업 시간 |
 | places | 수업 장소 |
+| lessons | 수업 한 번 (날짜, 시간, 장소, 수업 내용) |
+| lesson_private_memos | 선생님만 보는 비공개 메모 |
+| change_requests | 학생과 학부모의 일정 변경 요청 |
 
 ---
 
@@ -118,8 +121,23 @@
 | DELETE | /api/groups/:id/students/:studentId | 학생 내보내기 | 없음 | `{ ok }` | 만든 교사 |
 | GET | /api/invites/:code | 코드가 어떤 수업인지 확인 | 없음 | `{ name, color, teacher, child, times }` | 학생, 학부모 |
 | POST | /api/invites/:code/join | 수업에 참여 | 없음 | `{ ok }` | 학생, 학부모 |
+| GET | /api/lessons | 기간 안의 수업 목록 (70일까지) | 주소 뒤에 `from`, `to` | 수업 목록 | 로그인 |
+| GET | /api/lessons/availability | 누가 언제 바쁜지와 모두 가능한 시간 | 주소 뒤에 `groupId`, `date`, `minutes`, `lessonId`(옮길 수업, 선택) | `{ open, close, people, slots }` | 그룹에 참여한 사람 |
+| GET | /api/lessons/:id | 수업 상세. 비공개 메모는 교사에게만 줌 | 없음 | 수업 | 그룹에 참여한 사람 |
+| POST | /api/lessons | 수업 등록. `weeks`만큼 매주 반복 | `{ groupId, date, start, end, place, weeks, force }` | `{ ids }` | 만든 교사 |
+| PUT | /api/lessons/:id | 시간과 장소 바꾸기 | `{ date, start, end, place, force }` | `{ ok }` | 만든 교사 |
+| PUT | /api/lessons/:id/notes | 수업 내용과 비공개 메모 저장 | `{ sharedNote, memo }` | `{ ok }` | 만든 교사 |
+| PUT | /api/lessons/:id/canceled | 휴강하기, 휴강 취소하기 | `{ canceled, force }` | `{ ok }` | 만든 교사 |
+| DELETE | /api/lessons/:id | 수업 지우기. `?following=1`이면 이후 반복 수업도 | 없음 | `{ ok }` | 만든 교사 |
+| GET | /api/requests | 변경 요청 목록. 교사는 받은 것, 나머지는 본인과 가족이 보낸 것 | 없음 | 요청 목록 | 로그인 |
+| POST | /api/requests | 일정 변경 요청 | `{ lessonId, date, start, end, place, reason }` (`place`는 장소 이름) | `{ id }` | 학생, 학부모 |
+| POST | /api/requests/:id/approve | 승인. 시간을 보내면 그 시간으로 승인 | `{}` 또는 `{ date, start, end, force }` | `{ ok }` | 만든 교사 |
+| POST | /api/requests/:id/reject | 거절 | `{ reason }` | `{ ok }` | 만든 교사 |
+| POST | /api/requests/:id/cancel | 보낸 요청 취소 | 없음 | `{ ok }` | 보낸 사람 |
 
-`times`는 `[{ "weekday": 2, "start": "17:00", "end": "18:30" }]` 모양이고 1이 월요일, 7이 일요일입니다. `place`는 `{ "type": "offline", "name": "한빛 스터디카페 2층" }` 모양이며 비워 둘 수 있습니다.
+`times`는 `[{ "weekday": 2, "start": "17:00", "end": "18:30" }]` 모양이고 1이 월요일, 7이 일요일입니다. `place`는 `{ "type": "offline", "name": "한빛 스터디카페 2층" }` 모양이며 비워 둘 수 있습니다. 날짜는 `"2027-01-20"`, 시간은 `"16:00"` 모양이고 모두 한국 시간입니다.
+
+수업 시간이 선생님이나 학생의 다른 수업과 겹치면 409와 함께 `{ "error": "이유", "conflict": true }`를 줍니다. `force: true`를 넣어 다시 보내면 겹쳐도 저장합니다.
 
 ### 에러
 
@@ -131,6 +149,7 @@
 | 401 | 로그인하지 않음 |
 | 403 | 역할이 맞지 않음 |
 | 404 | 없는 주소, 그룹, 코드 (남의 그룹도 포함) |
+| 409 | 다른 수업과 겹치거나 이미 처리된 요청 |
 | 410 | 기간이 지난 초대 코드 |
 | 429 | 초대 코드를 10번 틀림 (10분 뒤 다시 가능) |
 | 500 | 서버 문제 |
@@ -191,7 +210,7 @@ npm run dev
 |---|---|
 | `server.js` | 서버를 켭니다 |
 | `app.js` | 주소마다 무엇을 보내 줄지 정합니다 |
-| `src/` | 로그인, 수업 그룹, 초대 코드 기능 |
+| `src/` | 로그인, 수업 그룹, 초대 코드, 수업 일정, 변경 요청 기능 |
 | `public/` | 브라우저가 받는 화면 (HTML, CSS, JavaScript, 아이콘) |
 | `db/` | 데이터베이스 테이블과 예시 데이터 |
 | `docs/setup.md` | 데이터베이스와 Google 로그인 설정 방법 |
