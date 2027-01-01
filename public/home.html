@@ -17,13 +17,29 @@
         <img src="/icons/icon.svg" alt="">
         <div>
           <h1>안녕하세요</h1>
+          <p id="summary" class="summary"></p>
         </div>
+        <div id="actions" class="actions"></div>
       </header>
       <p class="message" role="status" hidden></p>
-      <section class="card">
-        <h2>수업 그룹</h2>
-        <div id="groups" class="form"></div>
-      </section>
+      <div class="grid home">
+        <section class="card">
+          <a class="card-link" href="/calendar"><h2>캘린더</h2><span aria-hidden="true">›</span></a>
+          <div class="home-calendar">
+            <div id="month"></div>
+            <div id="next" class="stack small"></div>
+          </div>
+        </section>
+        <section class="card">
+          <h2>수업 그룹</h2>
+          <div id="groups" class="form"></div>
+        </section>
+        <section id="request-card" class="card" hidden>
+          <a class="card-link" href="/request"><h2>시간·장소 조율</h2><span aria-hidden="true">›</span></a>
+          <div id="requests" class="stack small"></div>
+          <a class="button" href="/request">일정 변경 요청하기</a>
+        </section>
+      </div>
     </main>
   </div>
 </body>
