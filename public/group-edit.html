@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>수업 그룹 편집 | TutorLog</title>
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/group-edit.js" type="module"></script>
+</head>
+<body>
+  <div class="layout">
+    <nav class="sidebar" aria-label="주 메뉴"></nav>
+    <main>
+      <header class="page-head">
+        <img src="/icons/icon.svg" alt="">
+        <div>
+          <a class="back" href="/groups">‹ 수업 그룹</a>
+          <h1>수업 그룹 편집</h1>
+        </div>
+      </header>
+      <div class="grid edit">
+        <section class="card">
+          <h2>그룹 선택</h2>
+          <div id="list" class="form"></div>
+        </section>
+        <section class="card">
+          <h2 id="title"></h2>
+          <form class="form">
+            <div id="fields" class="form"></div>
+            <div id="members" class="form"></div>
+            <p class="message" role="status" hidden></p>
+            <div class="row">
+              <button id="archive" class="button light big" type="button">그룹 보관</button>
+              <button id="save" class="button big grow" type="submit">저장하기</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

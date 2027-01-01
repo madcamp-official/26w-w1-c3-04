@@ -22,7 +22,8 @@
         <p class="sub">역할을 고르고 Google 계정으로 가입하세요.</p>
       </div>
 
-      <form>
+      <form action="/auth/google">
+        <input type="hidden" name="mode" value="signup">
         <fieldset class="tabs" aria-label="역할">
           <label><input type="radio" name="role" value="teacher" checked><span>교사</span></label>
           <label><input type="radio" name="role" value="parent"><span>학부모</span></label>

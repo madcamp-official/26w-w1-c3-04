@@ -19,6 +19,14 @@ CREATE TABLE users (
   created_at      timestamptz NOT NULL DEFAULT now() -- 가입일
 );
 
+-- 로그인 상태. 브라우저 쿠키에는 원래 값을, 여기에는 해시한 값만 저장한다
+CREATE TABLE sessions (
+  token_hash text PRIMARY KEY,
+  user_id    bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- 학부모와 자녀 연결
 CREATE TABLE parent_children (
   parent_id  bigint NOT NULL REFERENCES users(id),
@@ -60,6 +68,9 @@ CREATE TABLE invite_codes (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK ((role = 'parent') = (student_id IS NOT NULL))
 );
+-- 쓸 수 있는 코드는 학생용은 그룹당 하나, 학부모용은 그룹의 자녀당 하나
+CREATE UNIQUE INDEX one_student_code ON invite_codes(group_id) WHERE role = 'student' AND revoked_at IS NULL;
+CREATE UNIQUE INDEX one_parent_code ON invite_codes(group_id, student_id) WHERE role = 'parent' AND revoked_at IS NULL;
 
 -- 그룹의 정규 수업 시간 (요일마다 한 줄)
 CREATE TABLE group_times (
@@ -254,3 +265,15 @@ CREATE TABLE google_events (
   PRIMARY KEY (lesson_id, user_id),
   UNIQUE (user_id, google_event_id)
 );
+
+-- ===== 보안 =====
+
+-- Supabase는 테이블을 인터넷에서 바로 읽는 주소를 자동으로 만든다.
+-- 아래 설정으로 그 길을 막고, 우리 서버만 데이터를 읽고 쓰게 한다.
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t.tablename);
+  END LOOP;
+END $$;

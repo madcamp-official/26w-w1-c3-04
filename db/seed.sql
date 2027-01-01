@@ -4,9 +4,10 @@ INSERT INTO users(google_id,email,name,role) VALUES
 ('g3','hyunjung@example.com','김현정','parent'),('g4','seoyeon@example.com','이서연','student'),
 ('g5','doyun@example.com','박도윤','student'),('g6','harin@example.com','최하린','student');
 INSERT INTO parent_children(parent_id,student_id) VALUES (3,2);
-INSERT INTO class_groups(teacher_id,name,subject,color) VALUES (1,'고2 수학','수학','#2563EB'),(1,'중3 영어','영어','#059669');
+INSERT INTO class_groups(teacher_id,name,subject,color) VALUES (1,'고2 수학','수학','#2563EB'),(1,'중3 영어','영어','#047857');
 INSERT INTO group_members(group_id,user_id) VALUES (1,2),(1,3),(2,4),(2,5),(2,6);
-INSERT INTO invite_codes(group_id,role,student_id,code) VALUES (1,'student',NULL,'MATH-7Q2K'),(1,'parent',2,'MATH-P4XD');
+INSERT INTO invite_codes(group_id,role,student_id,code) VALUES (1,'student',NULL,'MATH-7Q2K'),(1,'parent',2,'MATH-P4XD'),
+(2,'student',NULL,'ENG-3M8T'),(2,'parent',4,'ENG-P6WA'),(2,'parent',5,'ENG-P2RK'),(2,'parent',6,'ENG-P9TC');
 INSERT INTO group_times(group_id,weekday,start_time,end_time) VALUES (1,2,'17:00','18:30'),(1,4,'17:00','18:30'),(2,2,'19:00','20:30'),(2,5,'19:00','20:30');
 INSERT INTO places(group_id,type,name,guide,online_url,is_default) VALUES
 (1,'offline','한빛 스터디카페 2층','입구에서 왼쪽, 4인실',NULL,true),(1,'offline','시립도서관 3층',NULL,NULL,false),(2,'online','온라인 수업',NULL,'https://example.com/class',true);

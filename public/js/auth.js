@@ -1,9 +1,17 @@
-// Google 로그인은 다음 단계에서 연결한다. 지금은 버튼을 누르면 안내만 보여 준다.
-const form = document.querySelector('form');
-const message = document.querySelector('.message');
-
-form.addEventListener('submit', (event) => {
-  event.preventDefault(); // 화면이 새로고침되지 않게 막는다
-  message.textContent = 'Google 로그인은 아직 준비 중이에요.';
+// 가입, 로그인 화면. 문제가 있어서 돌아왔으면 이유를 보여 준다.
+const errors = {
+  not_ready: 'Google 로그인이 아직 설정되지 않았어요.',
+  input: '역할과 이름을 확인해 주세요.',
+  google: 'Google 로그인을 마치지 못했어요. 다시 시도해 주세요.',
+  not_joined: '아직 가입하지 않은 계정이에요. 먼저 가입해 주세요.',
+  email_used: '이미 쓰고 있는 이메일이에요.',
+  role_teacher: '교사로 가입한 계정이에요. 교사 탭에서 로그인해 주세요.',
+  role_student: '학생으로 가입한 계정이에요. 학생 탭에서 로그인해 주세요.',
+  role_parent: '학부모로 가입한 계정이에요. 학부모 탭에서 로그인해 주세요.',
+};
+const error = new URLSearchParams(location.search).get('error');
+if (Object.hasOwn(errors, error ?? '')) {
+  const message = document.querySelector('.message');
+  message.textContent = errors[error];
   message.hidden = false;
-});
+}
