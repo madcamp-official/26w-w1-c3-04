@@ -1,4 +1,11 @@
-# 26w-w1-c3-04
+# TutorLog (과외로그)
+
+교사, 학생, 학부모가 과외 일정, 과제, 진도, 피드백을 한곳에서 관리하는 웹 서비스입니다.
+
+> 지금 되는 것: 서버 실행, 회원가입과 로그인 화면 보기
+> 다음에 만들 것: Google 로그인, 초대 코드, 수업 그룹
+
+내 컴퓨터에서 켜 보려면 [실행 방법](#실행-방법)을 보세요.
 
 ## 공통과제 I : 웹 기반 프로젝트 (2인 1팀)
 
@@ -74,22 +81,22 @@
 
 <!-- ERD 이미지 또는 테이블 정의 -->
 
-### 테이블 목록
+초안입니다. 아직 서버와 연결하지 않았습니다.
+
+- 테이블 전체: [db/schema.sql](db/schema.sql)
+- 연습용 예시 데이터(가상 인물): [db/seed.sql](db/seed.sql)
+
+### 로그인과 수업 그룹에 쓰는 테이블
 
 | 테이블명 | 설명 |
 |---|---|
-|  |  |
-|  |  |
-
-### 주요 테이블 스키마
-
-```sql
--- 예시
-CREATE TABLE users (
-  id INT PRIMARY KEY AUTO_INCREMENT,
-  ...
-);
-```
+| users | 교사, 학생, 학부모 |
+| parent_children | 학부모와 자녀 연결 |
+| class_groups | 수업 그룹 |
+| group_members | 그룹에 참여한 학생과 학부모 |
+| invite_codes | 초대 코드 (학생용은 그룹마다, 학부모용은 자녀마다 하나) |
+| group_times | 그룹의 정규 수업 시간 |
+| places | 수업 장소 |
 
 ---
 
@@ -97,7 +104,7 @@ CREATE TABLE users (
 
 | Method | Endpoint | 설명 | 요청 | 응답 | 인증 |
 |---|---|---|---|---|---|
-| GET |  |  |  |  |  |
+| GET | /api/health | 서버가 켜져 있는지 확인 | 없음 | `{ "ok": true }` | 필요 없음 |
 | POST |  |  |  |  |  |
 | PUT |  |  |  |  |  |
 | DELETE |  |  |  |  |  |
@@ -111,25 +118,65 @@ CREATE TABLE users (
 
 ### 실행 방법
 
+**1. Node.js 설치**
+
+[nodejs.org](https://nodejs.org)에서 LTS 버전을 받아 설치합니다. 22 이상이면 됩니다. Node.js는 JavaScript를 브라우저 밖에서 실행해 주는 프로그램입니다.
+
+터미널에 아래를 입력해 버전이 나오면 설치된 것입니다.
+
 ```bash
-# 환경 설정
+node -v
+```
+
+**2. 코드 내려받기**
+
+```bash
+git clone https://github.com/madcamp-official/26w-w1-c3-04.git
+cd 26w-w1-c3-04
+```
+
+**3. 필요한 패키지 설치** (처음 한 번)
+
+```bash
+npm install
+```
+
+**4. 설정 파일 만들기** (처음 한 번)
+
+`.env.example`을 복사해 `.env`를 만듭니다. 비밀번호나 키는 `.env`에만 적습니다. 이 파일은 GitHub에 올라가지 않습니다.
+
+```bash
 cp .env.example .env
+```
 
-# 의존성 설치
-npm install   # 또는 pip install -r requirements.txt 등
+**5. 서버 켜기**
 
-# 실행
+```bash
 npm run dev
 ```
+
+브라우저에서 http://localhost:3000 을 열면 회원가입 화면이 보입니다. 끌 때는 터미널에서 `Ctrl + C`를 누릅니다.
+
+코드가 잘 동작하는지 확인하려면 `npm test`를 실행합니다.
+
+### 폴더 구조
+
+| 위치 | 하는 일 |
+|---|---|
+| `server.js` | 서버를 켭니다 |
+| `app.js` | 주소마다 무엇을 보내 줄지 정합니다 |
+| `public/` | 브라우저가 받는 화면 (HTML, CSS, JavaScript, 아이콘) |
+| `db/` | 데이터베이스 테이블과 예시 데이터 |
+| `test/` | 자동 확인 코드 |
 
 ### 기술 스택
 
 | 분류 | 사용 기술 |
 |---|---|
-| Frontend |  |
-| Backend |  |
-| Database |  |
-| Deployment |  |
+| Frontend | HTML, CSS, JavaScript |
+| Backend | Node.js, Express |
+| Database | Supabase (PostgreSQL) 예정 |
+| Deployment | Render 예정 |
 | 기타 |  |
 
 ---
