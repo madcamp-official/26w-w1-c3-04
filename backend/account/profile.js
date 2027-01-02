@@ -95,24 +95,17 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
   router.use(requireRole('teacher', 'student', 'parent'));
 
   router.get('/', async (req, res) => {
-    const isTeacher = req.user.role === 'teacher';
-    const [{ rows: [user] }, info, classes, family] = await Promise.all([
-      db.query(
-        `SELECT name, role, email, phone, middle_school AS "middleSchool", high_school AS "highSchool", school, photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
-                json_build_object('schedule', notify_schedule, 'homework', notify_homework, 'feedback', notify_feedback) AS notify
-         FROM users WHERE id = $1`,
-        [req.user.id],
-      ),
-      findInfo(db, req.user),
-      isTeacher ? [] : findClasses(db, req.user),
-      isTeacher ? null : findFamily(db, req.user.id),
-    ]);
+    const [{ rows: [user] }, info] = await Promise.all([db.query(
+      `SELECT name, role, email, phone, middle_school AS "middleSchool", high_school AS "highSchool", photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
+              json_build_object('schedule', notify_schedule, 'homework', notify_homework, 'feedback', notify_feedback) AS notify
+       FROM users WHERE id = $1`,
+      [req.user.id],
+    ), findInfo(db, req.user)]);
     // 학생에게는 피드백이 있다는 것도 알리지 않는다.
     if (user.role === 'student') delete user.notify.feedback;
     // 출신 학교는 교사에게만, 재학 학교는 학생에게만 있는 칸이다.
     if (user.role !== 'teacher') { delete user.middleSchool; delete user.highSchool; }
-    if (user.role !== 'student') delete user.school;
-    res.json({ ...user, info, ...(isTeacher ? {} : { family, classes }) });
+    res.json({ ...user, info });
   });
 
   router.put('/', async (req, res) => {

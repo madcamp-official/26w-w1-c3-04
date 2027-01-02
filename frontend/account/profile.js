@@ -1,5 +1,5 @@
 // 프로필 설정. 수정을 누르면 같은 화면에서 이름, 연락처, 사진을 바꾼다.
-import { api, archivedList, ask, avatar, DAYS, dot, forgetMe, h, ROLE_NAMES, run, SCHOOL_LEVELS, startPage } from '../common/common.js';
+import { api, archivedList, ask, avatar,DAYS, dot, h, ROLE_NAMES, run, SCHOOL_LEVELS, startPage } from '../common/common.js';
 import { dateText } from '../common/dates.js';
 import { badge } from '../study/study.js';
 
@@ -141,7 +141,6 @@ function withdraw() {
     ['취소', () => {}, 'light'],
     ['탈퇴하기', async () => {
       await api('DELETE', '/profile');
-      forgetMe();
       location.replace('/?withdrawn=1');
     }, 'danger'],
   ]);
