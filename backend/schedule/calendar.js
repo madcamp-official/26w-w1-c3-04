@@ -593,7 +593,8 @@ export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, ca
     }
 
     try {
-      const { refreshToken } = await google.exchangeCalendarCode({ code: req.query.code });
+      const { refreshToken, allowed = true } = await google.exchangeCalendarCode({ code: req.query.code });
+      if (!allowed) return leave('/calendar?calendar_error=scope');
       const existing = await calendarSync.getConnection(req.user.id);
       const tokenEnc = refreshToken ? cipher.encrypt(refreshToken) : existing?.refreshTokenEnc;
       if (!tokenEnc) return leave('/calendar?calendar_error=no_token');
