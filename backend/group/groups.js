@@ -109,7 +109,7 @@ async function listGroups(db, user) {
 
   const ids = groups.map((group) => group.id);
   const { rows: students } = await db.query(
-    `SELECT m.group_id, u.id, u.name, EXISTS (
+    `SELECT m.group_id, u.id, u.name, u.school, EXISTS (
          SELECT 1 FROM parent_children pc
          JOIN group_members pm ON pm.user_id = pc.parent_id AND pm.group_id = m.group_id AND pm.revoked_at IS NULL
          WHERE pc.student_id = u.id) AS parent_joined
@@ -131,7 +131,7 @@ async function listGroups(db, user) {
     ...group,
     studentCode: codeOf(group.id, null),
     students: students.filter((s) => s.group_id === group.id).map((s) => ({
-      id: s.id, name: s.name, parentJoined: s.parent_joined, parentCode: codeOf(group.id, s.id),
+      id: s.id, name: s.name, school: s.school, parentJoined: s.parent_joined, parentCode: codeOf(group.id, s.id),
     })),
   }));
 }

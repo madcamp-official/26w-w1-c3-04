@@ -48,6 +48,47 @@ async function findInfo(db, { id, role }) {
   return [['자녀', row.family ?? none], ['수업 그룹', row.groups ?? none], teachers];
 }
 
+// 학생과 학부모에게 각 수업별로 보여 줄 정보 목록 (수업 이름, 일정, 장소, 선생님)
+async function findClasses(db, { id, role }) {
+  if (role === 'teacher') return [];
+  const { rows } = await db.query(
+    `SELECT g.id, g.name, g.subject, g.color, g.school_level AS "schoolLevel",
+       json_build_object('name', t.name, 'middleSchool', t.middle_school, 'highSchool', t.high_school) AS teacher,
+       (SELECT coalesce(json_agg(json_build_object(
+                 'weekday', weekday, 'start', to_char(start_time, 'HH24:MI'), 'end', to_char(end_time, 'HH24:MI'))
+               ORDER BY weekday, start_time), '[]')
+          FROM group_times WHERE group_id = g.id) AS times,
+       (SELECT json_build_object('type', type, 'name', name, 'address', address, 'onlineUrl', online_url)
+          FROM places WHERE group_id = g.id AND is_default AND deleted_at IS NULL) AS place,
+       CASE WHEN $2 = 'parent' THEN (
+         SELECT coalesce(json_agg(u.name ORDER BY u.id), '[]')
+         FROM parent_children pc
+         JOIN group_members gm ON gm.user_id = pc.student_id AND gm.group_id = g.id AND gm.revoked_at IS NULL
+         JOIN users u ON u.id = pc.student_id
+         WHERE pc.parent_id = $1
+       ) ELSE '[]'::json END AS students
+     FROM class_groups g
+     JOIN users t ON t.id = g.teacher_id
+     WHERE ${CAN_SEE}
+     ORDER BY g.id`,
+    [id, role],
+  );
+  return rows;
+}
+
+async function findFamily(db, id) {
+  const { rows: [row] } = await db.query(
+    `SELECT string_agg(
+       CASE WHEN u.role = 'student' AND u.school IS NOT NULL THEN u.name || ' (' || u.school || ')' ELSE u.name END,
+       ', ' ORDER BY u.id) AS family
+     FROM parent_children pc
+     JOIN users u ON u.id = CASE WHEN pc.parent_id = $1 THEN pc.student_id ELSE pc.parent_id END
+     WHERE $1 IN (pc.parent_id, pc.student_id)`,
+    [id],
+  );
+  return row?.family ?? null;
+}
+
 export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }) {
   const router = express.Router();
   const cookie = { httpOnly: true, sameSite: 'lax', secure: baseUrl.startsWith('https://'), path: '/' };
@@ -55,16 +96,22 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
 
   router.get('/', async (req, res) => {
     const { rows: [user] } = await db.query(
-      `SELECT name, role, email, phone, middle_school AS "middleSchool", high_school AS "highSchool", photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
+      `SELECT name, role, email, phone, middle_school AS "middleSchool", high_school AS "highSchool", school, photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
               json_build_object('schedule', notify_schedule, 'homework', notify_homework, 'feedback', notify_feedback) AS notify
        FROM users WHERE id = $1`,
       [req.user.id],
     );
     // 학생에게는 피드백이 있다는 것도 알리지 않는다.
     if (user.role === 'student') delete user.notify.feedback;
-    // 출신 학교는 교사에게만 있는 칸이다.
+    // 출신 학교는 교사에게만, 재학 학교는 학생에게만 있는 칸이다.
     if (user.role !== 'teacher') { delete user.middleSchool; delete user.highSchool; }
-    res.json({ ...user, info: await findInfo(db, req.user) });
+    if (user.role !== 'student') delete user.school;
+    const [info, classes, family] = await Promise.all([
+      findInfo(db, req.user),
+      findClasses(db, req.user),
+      user.role === 'teacher' ? null : findFamily(db, req.user.id),
+    ]);
+    res.json({ ...user, info, ...(user.role === 'teacher' ? {} : { family, classes }) });
   });
 
   router.put('/', async (req, res) => {
@@ -72,10 +119,12 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
     const phone = optionalText(req.body.phone, '연락처', 20);
     if (phone && !/^\+?[\d -]{8,20}$/.test(phone)) throw new UserError(400, '연락처는 숫자와 - 로 써 주세요.');
     const isTeacher = req.user.role === 'teacher';
+    const isStudent = req.user.role === 'student';
     const middleSchool = isTeacher ? optionalText(req.body.middleSchool, '출신 중학교', 40) : null;
     const highSchool = isTeacher ? optionalText(req.body.highSchool, '출신 고등학교', 40) : null;
-    await db.query('UPDATE users SET name = $2, phone = $3, middle_school = $4, high_school = $5 WHERE id = $1', [
-      req.user.id, name, phone, middleSchool, highSchool,
+    const school = isStudent ? optionalText(req.body.school, '학교', 40) : null;
+    await db.query('UPDATE users SET name = $2, phone = $3, middle_school = $4, high_school = $5, school = $6 WHERE id = $1', [
+      req.user.id, name, phone, middleSchool, highSchool, school,
     ]);
     res.json({ ok: true });
   });

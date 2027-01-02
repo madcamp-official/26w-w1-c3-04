@@ -56,7 +56,9 @@ const newCodeButton = (studentId) => action('새 코드', () => api('POST', `/gr
 
 const member = (student) => h('div', { class: 'member' },
   avatar(student.name),
-  h('div', { class: 'grow' }, h('strong', {}, student.name), h('p', { class: 'sub' }, student.parentJoined ? '학부모 연결됨' : '학부모 초대 중')),
+  h('div', { class: 'grow' },
+    h('strong', {}, student.name),
+    h('p', { class: 'sub' }, [student.school, student.parentJoined ? '학부모 연결됨' : '학부모 초대 중'].filter(Boolean).join(' · '))),
   h('div', {}, h('p', { class: 'sub' }, '학부모 코드'), h('span', { class: 'code' }, student.parentCode.code)),
   expired(student.parentCode),
   copyButton(student.parentCode.code),

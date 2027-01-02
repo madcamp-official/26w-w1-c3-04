@@ -1,5 +1,5 @@
 // 프로필 설정. 수정을 누르면 같은 화면에서 이름, 연락처, 사진을 바꾼다.
-import { api, archivedList, ask, avatar, h, ROLE_NAMES, run, startPage } from '../common/common.js';
+import { api, archivedList, ask, avatar, DAYS, dot, h, ROLE_NAMES, run, SCHOOL_LEVELS, startPage } from '../common/common.js';
 import { dateText } from '../common/dates.js';
 import { badge } from '../study/study.js';
 
@@ -50,6 +50,8 @@ function head(editing) {
 const accountCard = () => h('section', { class: 'card account' }, h('h2', {}, '계정 정보'), head(false),
   h('div', {}, info('연락처', profile.phone ?? '아직 없어요'),
     profile.role === 'teacher' ? [info('출신 중학교', profile.middleSchool ?? '아직 없어요'), info('출신 고등학교', profile.highSchool ?? '아직 없어요')] : null,
+    profile.role === 'student' ? [info('학교', profile.school ?? '아직 없어요'), info('연결된 학부모', profile.family ?? '아직 없어요')] : null,
+    profile.role === 'parent' ? info('연결된 자녀', profile.family ?? '아직 없어요') : null,
     info('가입일', joined())));
 
 const editCard = () => h('form', { class: 'card account', id: 'edit', onsubmit: save }, h('h2', {}, '계정 정보'), head(true),
@@ -59,18 +61,63 @@ const editCard = () => h('form', { class: 'card account', id: 'edit', onsubmit: 
     profile.role === 'teacher' ? [
       h('label', { class: 'field' }, '출신 중학교 (선택)', h('input', { name: 'middleSchool', value: profile.middleSchool ?? '', maxlength: 40 })),
       h('label', { class: 'field' }, '출신 고등학교 (선택)', h('input', { name: 'highSchool', value: profile.highSchool ?? '', maxlength: 40 })),
-    ] : null),
+    ] : null,
+    profile.role === 'student' ? h('label', { class: 'field' }, '학교 (선택)', h('input', { name: 'school', value: profile.school ?? '', maxlength: 40, placeholder: '예: 한빛중학교' })) : null),
   profile.role === 'teacher' ? h('p', { class: 'sub' }, '출신 학교를 적으면 내 수업의 학생과 학부모에게 보여요.') : null,
+  profile.role === 'student' ? h('p', { class: 'sub' }, '학교를 적으면 내 수업의 선생님과 학부모에게 보여요.') : null,
   h('p', { class: 'sub' }, '역할과 가입일, Google 계정은 바꿀 수 없어요.'));
 
-const infoCard = (editing) => h('section', { class: 'card' },
-  h('div', { class: 'row' }, h('h2', { class: 'grow' }, profile.role === 'parent' ? '자녀 정보' : '수업 정보'),
-    profile.role !== 'teacher' && !editing ? h('a', { class: 'button light', href: '/invite' }, '+ 수업 추가') : null),
-  h('div', { class: 'grid three info-tiles' }, profile.info.map(([label, value, note]) => h('div', { class: 'tile' }, h('p', { class: 'sub' }, label), h('strong', {}, value), note ? h('p', { class: 'sub' }, note) : null))),
-  archivedList(archived));
+function scheduleText(times = []) {
+  if (!times.length) return '정해진 시간 없음';
+  const byRange = new Map();
+  for (const { weekday, start, end } of times) {
+    const range = `${start}~${end}`;
+    byRange.set(range, [...(byRange.get(range) ?? []), DAYS[weekday - 1]]);
+  }
+  return `매주 ${[...byRange].map(([range, days]) => `${days.join(', ')} ${range}`).join(', ')}`;
+}
+
+function classCard(item) {
+  const placeName = item.place ? item.place.name : '장소 미정';
+  const placeDetail = item.place
+    ? (item.place.type === 'online' ? '온라인 수업' : item.place.address)
+    : null;
+  const placeLine = placeDetail ? `${placeName} · ${placeDetail}` : placeName;
+  const schools = [item.teacher?.middleSchool, item.teacher?.highSchool].filter(Boolean).join(', ');
+  const childNote = profile.role === 'parent' && item.students?.length ? item.students.join(', ') : null;
+
+  return h('article', { class: 'class-card' },
+    h('div', { class: 'row wrap' },
+      dot(item.color),
+      h('h3', {}, item.name),
+      item.schoolLevel ? h('span', { class: 'badge' }, SCHOOL_LEVELS[item.schoolLevel]) : null,
+      h('span', { class: 'badge line' }, item.subject),
+      childNote ? h('span', { class: 'sub' }, `· ${childNote}`) : null),
+    h('div', {},
+      h('p', {}, scheduleText(item.times)),
+      h('p', { class: 'sub' }, placeLine)),
+    h('hr'),
+    h('div', { class: 'teacher-row' },
+      h('strong', {}, item.teacher?.name ? `${item.teacher.name} 선생님` : '담당 선생님 없음'),
+      schools ? h('span', { class: 'sub' }, `${schools} 졸업`) : null));
+}
+
+const infoCard = (editing) => {
+  const isTeacher = profile.role === 'teacher';
+  const classes = profile.classes ?? [];
+  return h('section', { class: isTeacher ? 'card' : 'card full' },
+    h('div', { class: 'row' }, h('h2', { class: 'grow' }, profile.role === 'parent' ? '자녀 수업 정보' : '수업 정보'),
+      !isTeacher && !editing ? h('a', { class: 'button light', href: '/invite' }, '+ 수업 추가') : null),
+    isTeacher
+      ? h('div', { class: 'grid three info-tiles' }, profile.info.map(([label, value, note]) => h('div', { class: 'tile' }, h('p', { class: 'sub' }, label), h('strong', {}, value), note ? h('p', { class: 'sub' }, note) : null)))
+      : classes.length
+        ? h('div', { class: 'class-cards' }, classes.map(classCard))
+        : h('div', { class: 'tile' }, h('strong', {}, '아직 참여 중인 수업이 없어요'), h('p', { class: 'sub' }, '오른쪽 위 "+ 수업 추가"에서 초대 코드를 입력해 수업을 추가해 보세요.')),
+    archivedList(archived));
+};
 
 // 누르면 바로 저장된다. 저장하지 못하면 원래대로 돌린다.
-const noticeCard = () => h('section', { class: 'card' }, h('h2', {}, '알림 설정'), h('div', {}, NOTICES[profile.role].map(([key, label]) => {
+const noticeCard = () => h('section', { class: profile.role === 'teacher' ? 'card' : 'card full' }, h('h2', {}, '알림 설정'), h('div', {}, NOTICES[profile.role].map(([key, label]) => {
   const input = h('input', {
     type: 'checkbox', role: 'switch', checked: profile.notify[key],
     onchange: () => run(input, async () => {

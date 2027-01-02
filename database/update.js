@@ -48,6 +48,9 @@ const UPDATES = [
     ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_school varchar(40);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS high_school varchar(40);`,
   '교사의 출신 학교를 저장할 칸을 만들었어요.'],
+  [hasColumn('users', 'school'),
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS school varchar(40);',
+  '학생의 학교를 저장할 칸을 만들었어요.'],
   ["to_regclass('public.consents') IS NOT NULL", `
     CREATE TABLE IF NOT EXISTS consents (
       student_id   bigint PRIMARY KEY REFERENCES users(id),

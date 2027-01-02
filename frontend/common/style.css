@@ -577,7 +577,15 @@ label.unit { cursor: pointer; }
 .sidebar .me[aria-current] { background: #3a3c42; color: #fff; font-weight: 400; }
 .sidebar .me strong, .sidebar .me small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid.profile-page { align-items: stretch; }
-.profile-page .account { grid-column: 1 / -1; }
+.profile-page .account, .profile-page .full { grid-column: 1 / -1; }
+.class-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.class-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); word-break: keep-all; }
+.class-card h3 { font-size: 17px; line-height: 1.4; }
+.class-card hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
+.class-card .teacher-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+@media (max-width: 960px) {
+  .class-cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
 .profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; padding: 4px 0 20px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .profile-head .name { font-size: 24px; line-height: 1.4; }
 .photo-edit { display: flex; flex-direction: column; gap: 6px; }
