@@ -5,13 +5,17 @@
 > 지금 되는 것: Google 가입과 로그인, 초대 코드로 참여하기, 교사의 수업 그룹 관리, 캘린더와 수업 등록, 일정 변경 요청과 승인, 과제와 파일 제출, 진도, 학부모 피드백, 알림, 프로필 설정, Google Calendar 양방향 동기화
 > 아직 없는 것: 화면 안의 지도(길찾기 버튼은 네이버 지도로 연결)
 
-내 컴퓨터에서 켜 보려면 [실행 방법](#실행-방법)을 보세요.
 
-## 공통과제 I : 웹 기반 프로젝트 (2인 1팀)
 
-**목적:** 공통 과제를 함께 수행하며 웹 개발의 전체 흐름을 빠르게 익히고 협업에 적응하기
+[![Live Demo](https://img.shields.io/badge/Live_Demo-tutorlog.madcamp--kaist.org-1E88E5?style=flat-square)](https://tutorlog.madcamp-kaist.org)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Express](https://img.shields.io/badge/Express-5.3-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com)
+[![PostgreSQL](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com)
+[![Render](https://img.shields.io/badge/Deploy-Render-46E3B7?style=flat-square&logo=render&logoColor=black)](https://render.com)
 
-**결과물:** 기획부터 배포까지 완료된 웹 서비스와 관련 문서 일체
+[서비스 바로가기](https://tutorlog.madcamp-kaist.org) · [기획안](docs/01_기획안.md) · [기능 명세서](docs/02_기능명세서.md) · [화면 설계서](docs/03_화면설계서.md) · [API 문서](docs/04_API문서.md) · [초기 설정 가이드](docs/setup.md)
+
+</div>
 
 ---
 
@@ -19,7 +23,8 @@
 
 | 이름 | 학교 | GitHub | 역할 |
 |---|---|---|---|
-| 정은아 | 이화여대 |  | 개발자 1 |
+
+| 정은아 | 이화여대 | una-gif | 개발자 1 |
 | 곽민호 | DGIST | Kkiidd777 | 개발자 2 |
 
 ---
@@ -29,21 +34,37 @@
 전체 내용: [기획안](docs/01_기획안.md)
 
 - **주제:** 1:1과 소규모 그룹 과외의 일정, 장소, 과제, 진도, 피드백을 한곳에서 관리하는 웹 서비스
-- **목적:** 메신저, 개인 캘린더, 메모장에 흩어진 과외 운영을 하나로 모으고, 역할마다 볼 수 있는 내용을 나눈다
+- **목적:** 메신저, 개인 캘린더, 메모장에 흩어진 과외 운영을 하나로 모으고, 학부모와 학생, 선생님의 소통을 관리한다
 - **핵심 기능:**
-  - Google 캘린더와 양방향 동기화하고, 모두 가능한 시간을 찾아 일정을 조율
-  - 학생별 과제 제출과 확인, 단원별 진도율
+  - Google 캘린더와 양방향 동기화하고, 일정을 조율
+  - 학생 별 과제 확인 및 제출, 단원별 진도율
   - 학부모만 보는 피드백과 피드백 요청
 - **예상 사용자:** 과외 교사, 학생, 학부모
 - **팀원별 역할:**
 
+## 핵심 기능 및 역할별 흐름
+
+| 분류 | 기능 | 교사 | 학생 | 학부모 | 우선순위 |
+| --- | --- | :---: | :---: | :---: | :---: |
+| **계정 · 권한** | Google OAuth 가입/로그인 및 역할별 화면 분리 | O | O | O | 필수 |
+| **그룹 · 초대** | 수업 그룹 생성, 초대 코드 발급(학생용/학부모용), 참여 및 내보내기 | 생성 · 관리 | 코드 참여 | 자녀별 참여 | 필수 / 선택 |
+| **일정 조율** | 정규 수업 등록, 모두 가능한 시간 찾기, 일정 변경 요청/제안 및 승인 | 등록 · 승인 | 변경 요청 · 동의 | 변경 요청 | 필수 |
+| **캘린더 연동** | Google Calendar 양방향 동기화 (외부 삭제 시 교사 재확인) | O | O | O | 필수 |
+| **과제 · 제출** | 과제 출제, 참고/제출 파일 업로드, 보완 요청 및 확인 완료 | 출제 · 검수 | 파일 제출 | 현황 확인 | 필수 |
+| **진도 · 메모** | 단원 체크 및 진도율, 공유 수업 내용 및 교사 전용 비공개 메모 | 전체 관리 | 진도 · 공유 내용 | 진도 · 공유 내용 | 필수 |
+| **피드백 · 알림** | 학부모 전용 피드백 작성, 피드백 요청, 앱 내 알림 | 작성 · 수신 | 알림 수신 | 열람 · 요청 | 필수 |
+| **부가 기능** | 프로필 설정(이름·연락처·사진·알림 On/Off), 수업 장소 네이버 지도 연결 | O | O | O | 선택 |
+
+> 상세 요구사항은 [기획안](docs/01_기획안.md)과 [기능 명세서](docs/02_기능명세서.md)에서 확인할 수 있습니다.
+
+---
 
 ### 개발 일정
 
 | 날짜 | 목표 |
 |---|---|
-| Day 1 |  |
-| Day 2 |  |
+| Day 1 | 기획안, 기능 명세서 및 와이어 프레임 초안 구축 |
+| Day 2 | DB 설계 초안 바탕으로 주요 기능 구현 |
 | Day 3 |  |
 | Day 4 |  |
 | Day 5 |  |
