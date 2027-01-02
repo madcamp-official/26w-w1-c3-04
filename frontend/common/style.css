@@ -494,6 +494,9 @@ dialog.card { max-height: calc(100vh - 24px); overflow-y: auto; }
 .list { display: flex; flex-direction: column; }
 .item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--line); }
 .item:last-child { border: 0; }
+.archived { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.archived .dot { opacity: .5; }
+#archived .button { margin-top: 0; }
 .item.small { flex-wrap: nowrap; padding: 8px 0; text-decoration: none; }
 .item .redo { display: flex; align-items: center; gap: 10px; width: 100%; padding-left: 52px; }
 .notice .kind { width: 64px; }

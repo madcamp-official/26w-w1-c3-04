@@ -111,12 +111,8 @@ export function authRoutes({ db, google, baseUrl }) {
     ]);
     res.cookie('session', token, { ...cookie, maxAge: SESSION_DAYS * DAY });
 
-    // 학생과 학부모는 참여한 그룹이 없으면 초대 코드부터 넣는다.
-    const joined = await db.query(
-      `SELECT 1 FROM group_members m JOIN class_groups g ON g.id = m.group_id
-       WHERE m.user_id = $1 AND m.revoked_at IS NULL AND g.status = 'active' LIMIT 1`,
-      [user.id],
-    );
+    // 학생과 학부모는 참여한 그룹이 없으면 초대 코드부터 넣는다. 보관된 그룹만 있으면 홈에서 볼 수 있다.
+    const joined = await db.query('SELECT 1 FROM group_members WHERE user_id = $1 AND revoked_at IS NULL LIMIT 1', [user.id]);
     // 자녀의 동의 요청이 와 있는 학부모는 코드 대신 알림부터 본다.
     const waiting = await tellWaiting(db, user, isNew);
     const next = user.role === 'teacher' || joined.rowCount ? 'home' : waiting ? 'notifications' : 'invite';

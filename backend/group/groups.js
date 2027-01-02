@@ -66,12 +66,12 @@ async function savePlace(tx, groupId, place) {
 
 // 내 그룹이 맞는지 확인한다. 남의 그룹이면 없는 그룹과 똑같이 답한다.
 // FOR UPDATE는 같은 그룹을 동시에 고치는 요청을 한 줄로 세운다.
-async function findMyGroup(tx, req) {
+async function findMyGroup(tx, req, status = 'active') {
   const missing = new UserError(404, '그룹을 찾을 수 없어요.');
   if (!/^\d{1,18}$/.test(req.params.id)) throw missing;
   const { rows } = await tx.query(
-    `SELECT id, subject FROM class_groups WHERE id = $1 AND teacher_id = $2 AND status = 'active' FOR UPDATE`,
-    [req.params.id, req.user.id],
+    `SELECT id, subject FROM class_groups WHERE id = $1 AND teacher_id = $2 AND status = $3 FOR UPDATE`,
+    [req.params.id, req.user.id, status],
   );
   if (!rows[0]) throw missing;
   return rows[0];
@@ -136,12 +136,32 @@ async function listGroups(db, user) {
   }));
 }
 
+// 보관된 그룹 목록. 교사는 자기가 보관한 그룹, 학생과 학부모는 참여했던 그룹을 본다.
+async function listArchived(db, user) {
+  const { rows } = await db.query(
+    `SELECT g.id, g.name, g.color, t.name AS teacher,
+       (SELECT count(*)::int FROM group_members m JOIN users u ON u.id = m.user_id
+          WHERE m.group_id = g.id AND u.role = 'student' AND m.revoked_at IS NULL) AS students
+     FROM class_groups g JOIN users t ON t.id = g.teacher_id
+     WHERE g.status = 'archived' AND (g.teacher_id = $1 OR EXISTS (
+       SELECT 1 FROM group_members WHERE group_id = g.id AND user_id = $1 AND revoked_at IS NULL))
+     ORDER BY g.id`,
+    [user.id],
+  );
+  if (user.role === 'teacher') return rows;
+  return rows.map(({ students, ...group }) => group); // 학생 수는 교사에게만 준다
+}
+
 export function groupRoutes({ db }) {
   const router = express.Router();
   const teacher = requireRole('teacher');
 
   router.get('/', requireRole('teacher', 'student', 'parent'), async (req, res) => {
     res.json(await listGroups(db, req.user));
+  });
+
+  router.get('/archived', requireRole('teacher', 'student', 'parent'), async (req, res) => {
+    res.json(await listArchived(db, req.user));
   });
 
   router.post('/', teacher, async (req, res) => {
@@ -176,6 +196,15 @@ export function groupRoutes({ db }) {
     await db.transaction(async (tx) => {
       const group = await findMyGroup(tx, req);
       await tx.query(`UPDATE class_groups SET status = 'archived' WHERE id = $1`, [group.id]);
+    });
+    res.json({ ok: true });
+  });
+
+  // 보관된 그룹을 다시 추가한다. 학생, 수업, 과제 기록이 보관하기 전 그대로 돌아온다.
+  router.post('/:id/restore', teacher, async (req, res) => {
+    await db.transaction(async (tx) => {
+      const group = await findMyGroup(tx, req, 'archived');
+      await tx.query(`UPDATE class_groups SET status = 'active' WHERE id = $1`, [group.id]);
     });
     res.json({ ok: true });
   });

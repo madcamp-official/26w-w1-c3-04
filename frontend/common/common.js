@@ -38,6 +38,12 @@ export function h(tag, props = {}, ...children) {
 }
 
 export const dot = (color) => h('span', { class: 'dot', color });
+
+// 학생과 학부모에게 보여 주는 보관된 수업 목록. 없으면 아무것도 보여 주지 않는다.
+export const archivedList = (groups) => (groups.length ? h('div', { class: 'archived' },
+  h('h3', {}, '보관된 수업'),
+  groups.map((group) => h('div', { class: 'row' }, dot(group.color), h('span', { class: 'grow' }, `${group.name} · ${group.teacher} 선생님`), h('span', { class: 'badge' }, '보관됨')))) : null);
+
 // 사진이 없거나 불러오지 못하면 이름 글자를 보여 준다.
 export function avatar(name, photoUrl) {
   const box = h('span', { class: 'avatar', 'aria-hidden': 'true' }, name.length > 2 ? name.slice(-2) : name);

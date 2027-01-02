@@ -295,6 +295,36 @@ test('초등학생 이하 그룹은 학부모가 동의해야 참여한다', { s
   assert.equal((await api(student, 'POST', `/invites/${next.studentCode}/join`)).status, 200);
 });
 
+test('보관한 그룹은 모두에게 보관된 수업으로 보이고, 교사가 다시 추가한다', { skip }, async () => {
+  const { teacher, student, parent, groupId } = await makeClass('arch');
+  const other = await signIn('arch-other', 'teacher');
+  const lesson = { groupId, date: '2030-01-08', start: '17:00', end: '18:30', place: null };
+  assert.equal((await api(teacher, 'POST', '/lessons', lesson)).status, 201);
+  const lessons = async (user) => (await api(user, 'GET', '/lessons?from=2030-01-07&to=2030-01-13')).data.length;
+
+  assert.equal((await api(teacher, 'POST', `/groups/${groupId}/restore`)).status, 404); // 보관하지 않은 그룹
+  await api(teacher, 'POST', `/groups/${groupId}/archive`);
+  for (const user of [teacher, student, parent]) {
+    assert.deepEqual((await api(user, 'GET', '/groups')).data, []);
+    assert.equal(await lessons(user), 0);
+    const [group] = (await api(user, 'GET', '/groups/archived')).data;
+    assert.equal(group.name, math.name);
+    assert.equal(group.students, user === teacher ? 1 : undefined);
+  }
+  assert.equal((await signIn('arch-s', 'student', 'login')).to, '/home'); // 보관된 수업을 볼 수 있게 홈으로
+  assert.deepEqual((await api(other, 'GET', '/groups/archived')).data, []);
+  assert.equal((await api(null, 'GET', '/groups/archived')).status, 401);
+
+  assert.equal((await api(student, 'POST', `/groups/${groupId}/restore`)).status, 403);
+  assert.equal((await api(other, 'POST', `/groups/${groupId}/restore`)).status, 404);
+  assert.equal((await api(teacher, 'POST', `/groups/${groupId}/restore`)).status, 200);
+  for (const user of [teacher, student, parent]) {
+    assert.equal((await api(user, 'GET', '/groups')).data.length, 1);
+    assert.equal(await lessons(user), 1);
+    assert.deepEqual((await api(user, 'GET', '/groups/archived')).data, []);
+  }
+});
+
 test('기간이 지난 코드와 너무 많은 시도를 막는다', { skip }, async () => {
   const teacher = await signIn('t2', 'teacher');
   const student = await signIn('s2', 'student');
@@ -332,7 +362,7 @@ test('그룹은 만든 교사만 고칠 수 있다', { skip }, async () => {
   assert.equal(group.schoolLevel, 'middle');
   assert.equal(group.color, '#A1B2C3');
   assert.equal(group.times.length, 1);
-  assert.deepEqual(group.place, online);
+  assert.deepEqual(group.place, { ...online, address: null, lat: null, lng: null });
 
   await api(teacher, 'POST', `/groups/${data.id}/archive`);
   assert.deepEqual((await api(teacher, 'GET', '/groups')).data, []);

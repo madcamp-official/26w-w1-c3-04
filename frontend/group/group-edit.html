@@ -20,12 +20,20 @@
           <h1>수업 그룹 편집</h1>
         </div>
       </header>
+      <p id="notice" class="message" role="status" hidden></p>
       <div class="grid edit">
-        <section class="card">
-          <h2>그룹 선택</h2>
-          <div id="list" class="form"></div>
-        </section>
-        <section class="card">
+        <div class="stack">
+          <section id="list-card" class="card">
+            <h2>그룹 선택</h2>
+            <div id="list" class="form"></div>
+          </section>
+          <section id="archived-card" class="card" hidden>
+            <h2>보관된 수업</h2>
+            <p class="sub">다시 추가하면 학생, 수업, 과제 기록이 그대로 돌아와요.</p>
+            <div id="archived" class="stack small"></div>
+          </section>
+        </div>
+        <section id="edit-card" class="card">
           <h2 id="title"></h2>
           <form class="form">
             <div id="fields" class="form"></div>
