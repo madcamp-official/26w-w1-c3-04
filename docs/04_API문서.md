@@ -38,10 +38,10 @@
 | PUT | /api/lessons/:id/canceled | 휴강하기, 휴강 취소하기 | `{ canceled, force }` | `{ ok }` | 만든 교사 |
 | POST | /api/lessons/:id/keep | Google에서 지운 수업을 그대로 하기 (Google에 다시 추가) | 없음 | `{ ok }` | 만든 교사 |
 | DELETE | /api/lessons/:id | 수업 지우기. `?following=1`이면 이후 반복 수업도 | 없음 | `{ ok }` | 만든 교사 |
-| GET | /api/calendar/status | Google 캘린더 연결 상태 | 없음 | `{ configured, connected, status, calendarId, pushEnabled, pullEnabled, lastSyncedAt, calendars }` | 로그인 |
+| GET | /api/calendar/status | Google 캘린더 연결 상태 | 없음 | `{ configured, connected, status, pushEnabled, pullEnabled, lastSyncedAt }` | 로그인 |
 | POST | /api/calendar/sync | 지금 동기화 | 없음 | `{ ok, pulled, pushed, lastSyncedAt }` | 로그인 |
-| PUT | /api/calendar/settings | 내보내기, 가져오기, 저장할 캘린더 바꾸기 | `{ pushEnabled, pullEnabled, calendarId }` | 바뀐 설정 | 로그인 |
-| GET | /api/calendar/google-events | 내 Google 개인 일정 (70일까지) | 주소 뒤에 `from`, `to` | 일정 목록 | 로그인 |
+| PUT | /api/calendar/settings | 내보내기, 가져오기 바꾸기 | `{ pushEnabled, pullEnabled }` | 바뀐 설정 | 로그인 |
+| GET | /api/calendar/google-events | 내 Google 일정 (70일까지). 기본 캘린더는 제목 없이 바쁜 시간만 | 주소 뒤에 `from`, `to` | 일정 목록 | 로그인 |
 | DELETE | /api/calendar/connection | 연결 해제 | 없음 | `{ ok }` | 로그인 |
 | GET | /api/requests | 변경 요청과 제안 목록. 교사는 자기 그룹의 것, 나머지는 본인과 가족이 보낸 것과 교사의 제안. `canAnswer`가 true면 내가 답할 차례 | 없음 | 요청 목록 | 로그인 |
 | POST | /api/requests | 일정 변경 요청 (교사가 보내면 제안) | `{ lessonId, date, start, end, place, reason }` (`place`는 장소 이름) | `{ id }` | 로그인 |
@@ -77,10 +77,10 @@
 
 ## Google 캘린더 동기화
 
-- TutorLog에서 수업을 등록하거나 바꾸면 연결한 교사, 학생, 학부모의 Google 캘린더에 바로 저장됩니다.
+- TutorLog에서 수업을 등록하거나 바꾸면 연결한 교사, 학생, 학부모의 Google에 바로 저장됩니다. 수업은 연결할 때 TutorLog가 만든 "TutorLog" 캘린더에만 저장합니다.
 - Google에서 바꾼 내용은 홈이나 캘린더 화면을 열 때(마지막 동기화에서 1분이 지났으면) 또는 "지금 동기화"를 누를 때 가져옵니다. 교사가 바꾼 것만 수업에 반영됩니다.
 - 교사가 Google에서 수업을 지우면 자동으로 휴강하지 않고, 알림에서 휴강할지 다시 추가할지 묻습니다.
-- 개인 일정은 본인에게만 보이고, 다른 사람에게는 가능한 시간을 찾을 때 "바쁨"으로만 보입니다.
+- 기본 캘린더의 개인 일정은 제목을 읽지 않고 바쁜 시간만 확인합니다. 본인 달력에는 "개인 일정"으로 보이고, 다른 사람에게는 가능한 시간을 찾을 때 "바쁨"으로만 보입니다.
 
 ## 에러
 

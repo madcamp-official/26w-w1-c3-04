@@ -1,6 +1,6 @@
 // 캘린더. 교사, 학생, 학부모 모두 한 달을 달력으로 본다.
 // 수업 블록은 그룹 색으로 칠하고, 보고 싶은 수업만 골라 볼 수 있다.
-// Google 캘린더를 연결하면 수업 일정이 양방향 동기화되고 개인 Google 일정도 함께 표시된다.
+// Google 캘린더를 연결하면 수업 일정이 양방향 동기화되고 개인 일정은 바쁜 시간만 표시된다.
 import { api, ask, DAYS, dot, h, run, startPage } from '../common/common.js';
 import {
   addDays, firstDay, isDate, lastDay, monthText, nextMonth, today, weekday,
@@ -48,7 +48,7 @@ const isShown = (id) => view.mode === 'all' || !view.hidden.has(id);
 
 function renderLegend() {
   const items = myGroups.map((group) => [group.id, group.color, group.name]);
-  if (syncState?.connected && syncState?.calendarSelected && syncState?.pullEnabled) {
+  if (syncState?.connected && syncState.status === 'connected' && syncState.pullEnabled) {
     items.push([GOOGLE, GOOGLE_COLOR, 'Google 일정']);
   }
   document.querySelector('#filter').hidden = items.length === 0;
@@ -122,15 +122,14 @@ function renderSyncPanel() {
             h('strong', {}, 'Google 캘린더 동기화'),
             h('span', { class: 'badge' }, '미연결')),
           h('p', { class: 'sub' }, teacher
-            ? '연결하면 수업 일정이 Google 캘린더와 양방향 동기화되고, 개인 일정도 달력과 가능 시간 계산에 반영돼요.'
-            : '연결하면 수업 일정이 내 Google 캘린더에 자동 저장되고, 개인 일정도 달력과 가능 시간 계산에 함께 보여요.')),
+            ? '연결하면 내 Google에 TutorLog 캘린더가 생기고 수업이 양방향 동기화돼요. 개인 일정은 제목 없이 바쁜 시간만 확인해요.'
+            : '연결하면 내 Google에 TutorLog 캘린더가 생기고 수업이 자동 저장돼요. 개인 일정은 제목 없이 바쁜 시간만 확인해요.')),
         h('a', { class: 'button', href: '/auth/google/calendar' }, 'Google 캘린더 연결')),
     );
     return;
   }
 
   const needsReconnect = syncState.status === 'reconnect_needed';
-  const needsSelection = !needsReconnect && !syncState.calendarSelected;
 
   const disconnectButton = h('button', {
     type: 'button',
@@ -148,65 +147,6 @@ function renderSyncPanel() {
       }]],
     ),
   }, '연결 해제');
-
-  // 맨 처음 연결 직후: 동기화하기 전에 대상 캘린더를 먼저 고른다.
-  if (needsSelection) {
-    const calendars = syncState.calendars?.length
-      ? syncState.calendars
-      : [{ id: syncState.calendarId || 'primary', summary: '기본 캘린더' }];
-    const selectEl = h('select', {}, calendars.map((cal) => h('option', {
-      value: cal.id,
-      selected: cal.id === syncState.calendarId,
-    }, cal.summary)));
-    const pushInput = h('input', { type: 'checkbox', checked: syncState.pushEnabled });
-    const pullInput = h('input', { type: 'checkbox', checked: syncState.pullEnabled });
-
-    const confirmSelection = async (syncNow) => {
-      const updated = await api('PUT', '/calendar/settings', {
-        calendarId: selectEl.value,
-        pushEnabled: pushInput.checked,
-        pullEnabled: pullInput.checked,
-        calendarSelected: true,
-      });
-      syncState.calendarId = updated.calendarId;
-      syncState.calendarSelected = true;
-      syncState.pushEnabled = updated.pushEnabled;
-      syncState.pullEnabled = updated.pullEnabled;
-
-      if (syncNow) {
-        const result = await api('POST', '/calendar/sync');
-        syncState.lastSyncedAt = result.lastSyncedAt;
-        showNotice(`대상 캘린더를 설정하고 동기화를 마쳤어요. (가져옴 ${result.pulled}건 · 내보냄 ${result.pushed}건)`, true);
-      } else {
-        showNotice('대상 캘린더를 선택했어요. 준비되면 "지금 동기화" 버튼을 눌러 동기화해 주세요.', true);
-      }
-      renderSyncPanel();
-      renderLegend();
-      await draw();
-    };
-
-    syncBox.replaceChildren(
-      h('div', { class: 'row wrap' },
-        h('div', { class: 'grow' },
-          h('div', { class: 'row wrap' },
-            h('strong', {}, 'Google 캘린더 동기화'),
-            h('span', { class: 'badge warn' }, '대상 캘린더 선택 필요')),
-          h('p', { class: 'sub' }, '동기화하기 전에 사용할 대상 캘린더를 먼저 선택해 주세요. 선택한 캘린더로만 수업이 내보내지고, 그 캘린더의 개인 일정만 표시됩니다.')),
-        disconnectButton),
-      h('div', { class: 'row wrap sync-options' },
-        h('label', { class: 'row sync-select' }, h('span', { class: 'sub' }, '대상 캘린더'), selectEl),
-        h('label', { class: 'row check sync-check' }, pushInput, '수업 자동 내보내기 (TutorLog → Google)'),
-        h('label', { class: 'row check sync-check' }, pullInput,
-          teacher ? '대상 캘린더 변경 가져오기 · 개인 일정 표시 (Google → TutorLog)' : '대상 캘린더 개인 일정 표시 · 가능 시간 반영')),
-      h('div', { class: 'row wrap' },
-        h('button', {
-          type: 'button',
-          class: 'button',
-          onclick: (event) => run(event.currentTarget, () => confirmSelection(true)),
-        }, '선택 후 바로 동기화')),
-    );
-    return;
-  }
 
   const badge = needsReconnect
     ? h('span', { class: 'badge warn' }, '재연결 필요')
@@ -228,11 +168,6 @@ function renderSyncPanel() {
     const updated = await api('PUT', '/calendar/settings', patch);
     syncState.pushEnabled = updated.pushEnabled;
     syncState.pullEnabled = updated.pullEnabled;
-    syncState.calendarId = updated.calendarId;
-    syncState.calendarSelected = updated.calendarSelected;
-    if (patch.calendarId) {
-      showNotice('대상 캘린더를 바꿨어요. 선택한 캘린더의 개인 일정만 표시되며, "지금 동기화"를 누르면 새 캘린더와 수업이 동기화됩니다.', true);
-    }
     renderSyncPanel();
     renderLegend();
     await draw();
@@ -252,18 +187,7 @@ function renderSyncPanel() {
       checked: syncState.pullEnabled,
       onchange: (event) => run(event.currentTarget, () => updateSettings({ pullEnabled: event.currentTarget.checked })),
     }),
-    teacher ? '대상 캘린더 변경 가져오기 · 개인 일정 표시 (Google → TutorLog)' : '대상 캘린더 개인 일정 표시 · 가능 시간 반영');
-
-  const calendarSelect = syncState.calendars?.length
-    ? h('label', { class: 'row sync-select' },
-      h('span', { class: 'sub' }, '대상 캘린더'),
-      h('select', {
-        onchange: (event) => run(event.currentTarget, () => updateSettings({ calendarId: event.currentTarget.value })),
-      }, syncState.calendars.map((cal) => h('option', {
-        value: cal.id,
-        selected: cal.id === syncState.calendarId,
-      }, cal.summary))))
-    : null;
+    teacher ? '수업 변경 가져오기 · 바쁜 시간 표시 (Google → TutorLog)' : '바쁜 시간 표시 · 가능 시간 반영');
 
   syncBox.replaceChildren(
     h('div', { class: 'row wrap' },
@@ -273,7 +197,7 @@ function renderSyncPanel() {
           badge,
           h('span', { class: 'sub' }, `최근 동기화: ${formatSyncTime(syncState.lastSyncedAt)}`)),
         needsReconnect
-          ? h('p', { class: 'sub' }, '인증이 만료되어 동기화가 멈춰 있어요. 다시 연결해 주세요.')
+          ? h('p', { class: 'sub' }, '동기화가 멈춰 있어요. 다시 연결하면 내 Google의 TutorLog 캘린더에 수업을 저장해요.')
           : null),
       h('div', { class: 'row wrap' },
         needsReconnect
@@ -281,7 +205,7 @@ function renderSyncPanel() {
           : syncButton,
         disconnectButton)),
     !needsReconnect
-      ? h('div', { class: 'row wrap sync-options' }, calendarSelect, pushCheck, pullCheck)
+      ? h('div', { class: 'row wrap sync-options' }, pushCheck, pullCheck)
       : null,
   );
 }
@@ -351,8 +275,7 @@ run(null, async () => {
 
   const synced = params.get('calendar_synced');
   const calendarError = params.get('calendar_error');
-  if (synced === 'select') showNotice('Google 계정을 연결했어요. 아래에서 대상 캘린더를 선택한 뒤 동기화를 시작해 주세요.', true);
-  else if (synced === 'ok') showNotice('Google 캘린더를 연결하고 양방향 동기화를 완료했어요.', true);
+  if (synced === 'ok') showNotice('Google에 TutorLog 캘린더를 연결하고 수업을 동기화했어요.', true);
   else if (synced === 'connected_only') showNotice('Google 캘린더를 연결했어요. "지금 동기화"를 눌러 일정을 맞춰 주세요.', true);
   else if (calendarError === 'not_ready') showNotice('서버에 Google 캘린더 설정(.env)이 아직 준비되지 않았어요.');
   else if (calendarError === 'no_token') showNotice('Google에서 갱신 토큰을 받지 못했어요. Google 계정 권한을 해제한 뒤 다시 연결해 주세요.');

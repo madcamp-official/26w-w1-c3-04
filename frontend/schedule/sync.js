@@ -3,7 +3,7 @@ import { api, ask, h, run } from '../common/common.js';
 
 // 화면을 열 때 마지막 동기화가 1분보다 오래됐으면 Google에서 바뀐 것을 가져온다. 가져온 것이 있으면 true
 export async function syncIfOld(status) {
-  if (!status?.connected || status.status !== 'connected' || !status.calendarSelected || !status.pullEnabled) return false;
+  if (!status?.connected || status.status !== 'connected' || !status.pullEnabled) return false;
   if (status.lastSyncedAt && Date.now() - new Date(status.lastSyncedAt) < 60 * 1000) return false;
   try {
     const { pulled, lastSyncedAt } = await api('POST', '/calendar/sync');

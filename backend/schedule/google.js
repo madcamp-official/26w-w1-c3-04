@@ -2,18 +2,16 @@
 import { OAuth2Client } from 'google-auth-library';
 
 const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
-const FULL_CALENDAR = 'https://www.googleapis.com/auth/calendar'; // 예전에 연결한 사람이 허용한 넓은 권한
-// 꼭 필요한 권한만 요청한다. Google Cloud의 "데이터 액세스"에 등록한 범위와 똑같아야 심사를 통과한다.
+// 심사가 필요 없는 좁은 권한만 요청한다. Google Cloud의 "데이터 액세스"에 등록한 범위와 똑같아야 경고 화면이 나오지 않는다.
 const CALENDAR_SCOPES = [
-  `${FULL_CALENDAR}.events`, // 수업을 일정으로 저장하고, 바뀐 일정을 가져온다
-  `${FULL_CALENDAR}.calendarlist.readonly`, // 동기화할 캘린더를 고르도록 목록을 보여 준다
-  `${FULL_CALENDAR}.freebusy`, // 일정을 조율할 때 바쁜 시간을 확인한다
+  'https://www.googleapis.com/auth/calendar.app.created', // TutorLog가 만든 캘린더에서만 일정을 읽고 쓴다
+  'https://www.googleapis.com/auth/calendar.freebusy', // 기본 캘린더에서 바쁜 시간만 확인한다 (제목은 볼 수 없다)
 ];
 
 // Google 동의 화면에서는 권한을 하나씩 끌 수 있다. 필요한 것을 모두 허용했는지 확인한다.
 export function hasCalendarScopes(scope) {
   const allowed = scope.split(' ');
-  return allowed.includes(FULL_CALENDAR) || CALENDAR_SCOPES.every((one) => allowed.includes(one));
+  return CALENDAR_SCOPES.every((one) => allowed.includes(one));
 }
 
 export class GoogleApiError extends Error {
@@ -55,7 +53,6 @@ export function createGoogle({ clientId, clientSecret, baseUrl }) {
         scope: CALENDAR_SCOPES,
         access_type: 'offline',
         prompt: 'consent select_account',
-        include_granted_scopes: true,
         state,
         ...(loginHint && { login_hint: loginHint }),
       });
@@ -138,13 +135,20 @@ export function createCalendarClient({ google, fetchImpl = fetch } = {}) {
   }
 
   return {
-    async listCalendars(refreshToken) {
-      const data = await request(refreshToken, 'GET', '/users/me/calendarList?minAccessRole=writer');
-      return (data.items ?? []).map((item) => ({
-        id: item.primary ? 'primary' : item.id,
-        summary: item.primary ? `${item.summary} (기본)` : item.summary,
-        primary: Boolean(item.primary),
-      }));
+    async createCalendar(refreshToken) {
+      const { id } = await request(refreshToken, 'POST', '/calendars', { summary: 'TutorLog', timeZone: 'Asia/Seoul' });
+      return id;
+    },
+
+    // 전에 만든 캘린더가 아직 있는지 확인한다. 사용자가 지웠거나 다른 Google 계정으로 연결했으면 false
+    async hasCalendar(refreshToken, calendarId) {
+      try {
+        await request(refreshToken, 'GET', `/calendars/${encodeURIComponent(calendarId)}`);
+        return true;
+      } catch (error) {
+        if (error instanceof GoogleApiError && [403, 404, 410].includes(error.status)) return false;
+        throw error;
+      }
     },
 
     createEvent(refreshToken, calendarId, event) {

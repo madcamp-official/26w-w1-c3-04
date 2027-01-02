@@ -25,7 +25,7 @@ export function lessonBlock(lesson) {
   return link;
 }
 
-// 개인 Google 캘린더 일정 블록. 클릭하면 Google 캘린더에서 열 수 있다.
+// Google 일정 블록. 개인 일정은 제목 없이 시간만 보인다.
 export function googleBlock(event) {
   const time = event.allDay ? '종일 일정' : `${event.start} – ${event.end}`;
   const text = [`Google 일정: ${event.title}`, `${dateText(event.date)} ${time}`, event.location].filter(Boolean);
@@ -39,7 +39,7 @@ export const dayLabel = (day) => h('span', { class: day === today() ? 'day today
 // 기간 안의 수업과 개인 Google 일정을 불러온다. sync는 /calendar/status 의 답이거나, 그 답을 기다리는 요청이다.
 // Google의 답은 늦을 수 있어서 수업부터 show로 보여 주고(googleEvents는 null), Google 일정이 오면 show를 한 번 더 부른다.
 export async function loadEvents(from, to, sync, show) {
-  const loading = Promise.resolve(sync).then((status) => (status?.connected && status.status === 'connected' && status.calendarSelected && status.pullEnabled
+  const loading = Promise.resolve(sync).then((status) => (status?.connected && status.status === 'connected' && status.pullEnabled
     ? api('GET', `/calendar/google-events?from=${from}&to=${to}`) : [])).catch(() => []);
   const lessons = await api('GET', `/lessons?from=${from}&to=${to}`);
   show({ lessons, googleEvents: null });
