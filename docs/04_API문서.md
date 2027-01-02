@@ -18,6 +18,8 @@
 | POST | /api/groups | 그룹 만들기 | `{ name, subject, schoolLevel, color, times, place }`. schoolLevel은 `elementary`, `middle`, `high`. color는 `#2563EB` 모양의 색 코드 | `{ id, studentCode }` | 교사 |
 | PUT | /api/groups/:id | 그룹 고치기 | 만들기와 같음 | `{ ok }` | 만든 교사 |
 | POST | /api/groups/:id/archive | 그룹 보관 | 없음 | `{ ok }` | 만든 교사 |
+| POST | /api/groups/:id/restore | 보관된 그룹 다시 추가 | 없음 | `{ ok }` | 만든 교사 |
+| GET | /api/groups/archived | 보관된 그룹 목록. 학생과 학부모는 참여했던 그룹. `students`(학생 수)는 교사에게만 줌 | 없음 | `[{ id, name, color, teacher, students }]` | 로그인 |
 | POST | /api/groups/:id/codes | 새 초대 코드 | `{}` 또는 `{ studentId }`(학부모 코드) | `{ code }` | 만든 교사 |
 | DELETE | /api/groups/:id/students/:studentId | 학생 내보내기 | 없음 | `{ ok }` | 만든 교사 |
 | GET | /api/invites/:code | 코드가 어떤 수업인지 확인 | 없음 | `{ name, color, teacher, child, times, needsConsent }` | 학생, 학부모 |

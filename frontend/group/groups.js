@@ -7,9 +7,9 @@ const codeRow = (label, code) => h('div', { class: 'row code-row' },
 
 run(null, async () => {
   await startPage('수업 그룹', { only: ['teacher'] });
-  const groups = await api('GET', '/groups');
+  const [groups, archived] = await Promise.all([api('GET', '/groups'), api('GET', '/groups/archived')]);
 
-  document.querySelector('#edit').hidden = groups.length === 0;
+  document.querySelector('#edit').hidden = groups.length + archived.length === 0;
   document.querySelector('#groups').replaceChildren(...groups.map((group) => h('section', { class: 'card' },
     h('div', { class: 'row' }, dot(group.color), h('h2', {}, group.name),
       h('div', { class: 'grow' }, group.schoolLevel ? h('span', { class: 'badge' }, SCHOOL_LEVELS[group.schoolLevel]) : null), group.students.map((s) => avatar(s.name))),
@@ -23,7 +23,7 @@ run(null, async () => {
 
   if (!groups.length) {
     document.querySelector('#groups').append(h('section', { class: 'card' },
-      h('h2', {}, '아직 수업 그룹이 없어요'),
-      h('p', { class: 'sub' }, '그룹을 만들면 학생에게 보낼 초대 코드가 생겨요.')));
+      h('h2', {}, archived.length ? '지금 쓰는 수업 그룹이 없어요' : '아직 수업 그룹이 없어요'),
+      h('p', { class: 'sub' }, archived.length ? '보관된 수업은 그룹 편집에서 다시 추가할 수 있어요.' : '그룹을 만들면 학생에게 보낼 초대 코드가 생겨요.')));
   }
 });

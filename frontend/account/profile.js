@@ -1,5 +1,5 @@
 // 프로필 설정. 수정을 누르면 같은 화면에서 이름, 연락처, 사진을 바꾼다.
-import { api, avatar, h, ROLE_NAMES, run, startPage } from '../common/common.js';
+import { api, archivedList, avatar, h, ROLE_NAMES, run, startPage } from '../common/common.js';
 import { dateText } from '../common/dates.js';
 import { badge } from '../study/study.js';
 
@@ -12,6 +12,7 @@ const NOTICES = {
   parent: [['schedule', '수업 일정 변경'], ['homework', '새 과제'], ['feedback', '새 피드백']],
 };
 let profile;
+let archived = []; // 보관된 수업
 let photo; // 수정 중에 고른 것. undefined는 그대로, null은 기본 이미지, 아니면 사진 파일
 
 const button = (label, onclick, kind) => h('button', { type: 'button', class: `button ${kind}`, onclick }, label);
@@ -65,7 +66,8 @@ const editCard = () => h('form', { class: 'card account', id: 'edit', onsubmit: 
 const infoCard = (editing) => h('section', { class: 'card' },
   h('div', { class: 'row' }, h('h2', { class: 'grow' }, profile.role === 'parent' ? '자녀 정보' : '수업 정보'),
     profile.role !== 'teacher' && !editing ? h('a', { class: 'button light', href: '/invite' }, '+ 수업 추가') : null),
-  h('div', { class: 'grid three info-tiles' }, profile.info.map(([label, value, note]) => h('div', { class: 'tile' }, h('p', { class: 'sub' }, label), h('strong', {}, value), note ? h('p', { class: 'sub' }, note) : null))));
+  h('div', { class: 'grid three info-tiles' }, profile.info.map(([label, value, note]) => h('div', { class: 'tile' }, h('p', { class: 'sub' }, label), h('strong', {}, value), note ? h('p', { class: 'sub' }, note) : null))),
+  archivedList(archived));
 
 // 누르면 바로 저장된다. 저장하지 못하면 원래대로 돌린다.
 const noticeCard = () => h('section', { class: 'card' }, h('h2', {}, '알림 설정'), h('div', {}, NOTICES[profile.role].map(([key, label]) => {
@@ -107,6 +109,7 @@ function save(event) {
 async function load() {
   await startPage('프로필'); // 사이드바의 이름과 사진도 새로 그린다
   profile = await api('GET', '/profile');
+  archived = profile.role === 'teacher' ? [] : await api('GET', '/groups/archived'); // 교사는 그룹 편집에서 본다
   draw();
 }
 

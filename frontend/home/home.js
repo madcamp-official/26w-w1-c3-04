@@ -1,5 +1,5 @@
 // 홈. 달력과 다음 수업, 진도, 과제, 피드백을 한눈에 보여 준다.
-import { api, DAYS, dot, h, progressBar, run, startPage, timeText } from '../common/common.js';
+import { api, archivedList, DAYS, dot, h, progressBar, run, startPage, timeText } from '../common/common.js';
 import { addDays, dateText, dayNumber, firstDay, lastDay, monthText, nearText, today, weekday } from '../common/dates.js';
 import { requestTile, senderText, timeRange } from '../schedule/schedule.js';
 import { badge, byDue, cardLink, homeworkBadge, isFinished, progressOf } from '../study/study.js';
@@ -138,12 +138,13 @@ run(null, async () => {
   $('h1').textContent = `안녕하세요, ${me.name}${title}`;
 
   const from = firstDay(today());
-  const [groups, all, requests, progress, homeworks, feedback, past, calendar] = await Promise.all([
+  const [groups, all, requests, progress, homeworks, feedback, past, calendar, archived] = await Promise.all([
     api('GET', '/groups'), api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`), api('GET', '/requests'),
     api('GET', '/progress'), api('GET', '/homeworks'),
     me.role === 'student' ? null : api('GET', '/feedbacks'),
     me.role === 'student' ? api('GET', `/lessons?from=${addDays(today(), -30)}&to=${today()}`) : null,
     api('GET', '/calendar/status').catch(() => null),
+    teacher ? [] : api('GET', '/groups/archived'), // 교사는 그룹 편집에서 본다
   ]);
   showCalendarLink(calendar);
   syncIfOld(calendar).then((changed) => { if (changed) location.reload(); });
@@ -159,9 +160,14 @@ run(null, async () => {
   $('#next').replaceChildren(...coming.slice(0, 2).map((lesson, i) => lessonTile(i ? '그다음 수업' : '바로 다음 수업', lesson, i === 0)));
   if (!coming.length) $('#next').append(h('p', { class: 'sub' }, '다가오는 수업이 없어요.'));
 
+  if (archived.length) {
+    $('#archived').hidden = false;
+    $('#archived').replaceChildren(archivedList(archived));
+  }
+
   if (!groups.length) {
     $('#groups').append(
-      h('p', { class: 'sub' }, teacher ? '아직 수업 그룹이 없어요. 그룹을 만들고 학생을 초대해 보세요.' : '아직 참여한 수업이 없어요.'),
+      h('p', { class: 'sub' }, teacher ? '아직 수업 그룹이 없어요. 그룹을 만들고 학생을 초대해 보세요.' : archived.length ? '지금 참여 중인 수업이 없어요.' : '아직 참여한 수업이 없어요.'),
       h('a', { class: 'button big', href: teacher ? '/group-new' : '/invite' }, teacher ? '그룹 만들기' : '초대 코드 입력'),
     );
     return;
