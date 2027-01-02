@@ -147,6 +147,32 @@ test('화면이 열리고 없는 주소는 404로 답한다', async () => {
   assert.equal((await fetch(`${url}/auth/google/calendar`, { redirect: 'manual' })).headers.get('location'), '/login');
 });
 
+test('배포한 서버는 CSS와 JavaScript를 버전이 붙은 주소로 주고 브라우저가 기억하게 한다', async () => {
+  const deployed = createApp({ db: null, google, baseUrl: 'https://tutorlog.test' }).listen(0);
+  await new Promise((resolve) => deployed.once('listening', resolve));
+  const at = `http://localhost:${deployed.address().port}`;
+  try {
+    for (const page of ['/', '/login', '/calendar']) {
+      const html = await (await fetch(at + page)).text();
+      const files = [...html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css|svg))"/g)].map((found) => found[1]);
+      assert.ok(files.length >= 3);
+      for (const file of files) {
+        const res = await fetch(at + file);
+        assert.equal(res.status, 200, file);
+        assert.match(res.headers.get('cache-control'), /max-age=31536000, immutable/, file);
+      }
+    }
+    // 예전 버전의 주소도 열리지만 기억하지는 않는다
+    const old = await fetch(`${at}/v/old/common/common.js`);
+    assert.equal(old.status, 200);
+    assert.match(old.headers.get('cache-control'), /max-age=0/);
+  } finally {
+    deployed.close();
+  }
+  // 내 컴퓨터에서는 고친 것이 바로 보이도록 원래 주소를 쓴다
+  assert.match(await (await fetch(`${url}/login`)).text(), /href="\/common\/style.css"/);
+});
+
 test('토큰 암호화와 Google 캘린더 변환 도우미가 올바르게 동작한다', () => {
   const c1 = createCipher('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
   const c2 = createCipher('passphrase-key');
@@ -201,6 +227,10 @@ test('가입과 로그인', { skip }, async () => {
   // 시작하지 않은 로그인은 받지 않는다
   const forged = await fetch(`${url}/auth/google/callback?state=x&code=auth-teacher`, { redirect: 'manual' });
   assert.equal(forged.headers.get('location'), '/login?error=google');
+
+  // 누구인지를 잠깐 기억하더라도, 이름을 바꾸면 다음 요청부터 새 이름이다
+  assert.equal((await api(teacher, 'PUT', '/profile', { name: '새 이름' })).status, 200);
+  assert.equal((await api(teacher, 'GET', '/me')).data.name, '새 이름');
 
   await api(teacher, 'POST', '/logout');
   assert.equal((await api(teacher, 'GET', '/me')).status, 401);

@@ -11,22 +11,19 @@ import { homeworkRoutes } from './study/homeworks.js';
 import { consentRoutes } from './account/consents.js';
 import { inviteRoutes } from './account/invites.js';
 import { lessonRoutes } from './schedule/lessons.js';
+import { pageRoutes } from './common/pages.js';
 import { notificationRoutes, tellLateHomeworks } from './home/notifications.js';
 import { profileRoutes } from './account/profile.js';
 import { progressRoutes } from './study/progress.js';
 import { requestRoutes } from './schedule/requests.js';
 
 const frontend = path.join(import.meta.dirname, '../frontend');
-const PAGES = ['account', 'home', 'group', 'schedule', 'study']; // 화면(HTML)이 들어 있는 폴더
 
 export function createApp({ db, google, calendarClient = null, cipher = null, baseUrl, kakaoMapKey = '' }) {
   const app = express();
   app.use(express.json());
 
-  // 화면의 주소에는 폴더 이름이 들어가지 않는다. /login 은 frontend/account/login.html 을 뜻한다.
-  for (const page of PAGES) app.use(express.static(path.join(frontend, page), { extensions: ['html'] }));
-  // 화면이 쓰는 나머지 파일은 폴더 이름까지 적는다. 예: /common/style.css
-  app.use(express.static(frontend, { index: false, redirect: false }));
+  app.use(pageRoutes(frontend, { keep: baseUrl.startsWith('https://') })); // 배포한 주소만 https로 시작한다
 
   // 서버가 살아 있는지 확인하는 주소
   app.get('/api/health', (req, res) => {
