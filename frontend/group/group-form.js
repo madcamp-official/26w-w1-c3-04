@@ -1,5 +1,6 @@
 // 그룹 만들기와 편집 화면이 함께 쓰는 입력 칸.
 import { DAYS, h, SCHOOL_LEVELS } from '../common/common.js';
+import { createPlaceSearch } from '../common/map.js';
 import { colorPicker } from './color-picker.js';
 
 const field = (label, props) => h('label', { class: 'field' }, label, h('input', props));
@@ -23,6 +24,9 @@ export function groupFields(group, groups) {
   const online = group?.place?.type === 'online';
   const link = field('수업 링크 (선택)', { name: 'onlineUrl', type: 'url', placeholder: 'https://', value: group?.place?.onlineUrl ?? '' });
   link.hidden = !online;
+  const placeName = h('input', { name: 'placeName', class: 'grow', 'aria-label': '장소 이름', placeholder: '한빛 스터디카페 2층', value: group?.place?.name ?? '', maxlength: 80 });
+  const placeSearch = createPlaceSearch(placeName, { initialPlace: online ? null : group?.place });
+  placeSearch.setVisible(!online);
 
   return [
     field('그룹 이름', { name: 'name', value: group?.name ?? '', placeholder: '고2 수학', maxlength: 40, required: true }),
@@ -40,9 +44,16 @@ export function groupFields(group, groups) {
         },
       }, '시간 추가')),
     h('fieldset', {}, h('legend', {}, '기본 장소'), h('div', { class: 'row' },
-      h('select', { name: 'placeType', 'aria-label': '수업 방식', onchange(event) { link.hidden = event.target.value !== 'online'; } },
-        h('option', { value: 'offline' }, '대면'), h('option', { value: 'online', selected: online }, '온라인')),
-      h('input', { name: 'placeName', class: 'grow', 'aria-label': '장소 이름', placeholder: '한빛 스터디카페 2층', value: group?.place?.name ?? '', maxlength: 80 }))),
+      h('select', {
+        name: 'placeType',
+        'aria-label': '수업 방식',
+        onchange(event) {
+          const isOnline = event.target.value === 'online';
+          link.hidden = !isOnline;
+          placeSearch.setVisible(!isOnline);
+        },
+      }, h('option', { value: 'offline' }, '대면'), h('option', { value: 'online', selected: online }, '온라인'))),
+    placeSearch.element),
     link,
   ];
 }
@@ -63,6 +74,13 @@ export function readGroupForm(form) {
     color: data.color,
     schoolLevel: data.schoolLevel,
     times: readTimes(form),
-    place: name ? { type: data.placeType, name, onlineUrl: online ? data.onlineUrl : null } : null,
+    place: name ? {
+      type: data.placeType,
+      name,
+      address: online ? null : (data.placeAddress || null),
+      lat: online || !data.placeLat ? null : Number(data.placeLat),
+      lng: online || !data.placeLng ? null : Number(data.placeLng),
+      onlineUrl: online ? data.onlineUrl : null,
+    } : null,
   };
 }

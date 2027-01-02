@@ -1,6 +1,7 @@
 // 수업 상세. 교사는 고치고, 학생과 학부모는 보기만 한다.
 import { api, ask, h, run, saveOrAsk, startPage } from '../common/common.js';
 import { dateText } from '../common/dates.js';
+import { renderMiniMap } from '../common/map.js';
 import { lessonCards } from '../study/study.js';
 import { recheckButtons } from './sync.js';
 import { field, placeButton, placeFields, readPlaceFields, timeRange } from './schedule.js';
@@ -60,7 +61,9 @@ function timeCard() {
     h('div', {},
       h('strong', { class: 'big-text' }, `${dateText(lesson.date)} ${timeRange(lesson)}`),
       h('p', {}, lesson.place?.name ?? '장소 미정'),
+      lesson.place?.address ? h('p', { class: 'sub' }, lesson.place.address) : null,
       lesson.place?.guide ? h('p', { class: 'sub' }, lesson.place.guide) : null),
+    renderMiniMap(lesson.place, { height: 210 }),
     h('div', { class: 'row wrap' }, placeButton(lesson.place), main || null),
     teacher && lesson.pending ? h('a', { class: 'button', href: '/requests' }, '변경 요청 확인하기') : null,
     teacher ? h('div', { class: 'row wrap' },

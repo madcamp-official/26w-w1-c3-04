@@ -37,7 +37,16 @@ http://localhost:3000/auth/google/callback
 
 ### 배포한 서버(Render)에서는
 
-Render의 **Environment**에도 `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `BASE_URL`(배포 주소)을 넣습니다. 내 컴퓨터와 배포 서버가 같은 데이터베이스를 쓰면 `TOKEN_ENCRYPTION_KEY`는 둘 다 비워 두거나 둘 다 같은 값을 넣어야 합니다. 값이 다르면 캘린더 연결이 풀립니다.
+Render의 **Environment**에도 `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `BASE_URL`(배포 주소), `KAKAO_MAP_APP_KEY`를 넣습니다. 내 컴퓨터와 배포 서버가 같은 데이터베이스를 쓰면 `TOKEN_ENCRYPTION_KEY`는 둘 다 비워 두거나 둘 다 같은 값을 넣어야 합니다. 값이 다르면 캘린더 연결이 풀립니다.
+
+## 2-1. 카카오맵 키 만들기 (장소 검색 · 미니 지도 · 길찾기)
+
+1. [Kakao Developers](https://developers.kakao.com)에 로그인하고 **내 애플리케이션 → 애플리케이션 추가하기**로 앱을 만듭니다. (예: `TutorLog`)
+2. 왼쪽 메뉴에서 **제품 설정 → 카카오맵**으로 들어가 **활성화 설정**을 **ON**으로 바꿉니다. (필수)
+3. 왼쪽 메뉴 **앱 → 플랫폼 키**로 들어가 **JavaScript 키**를 클릭(또는 수정)한 뒤, **JavaScript SDK 도메인**에 아래 주소를 등록합니다.
+   - `http://localhost:3000`
+   - 배포 서버가 있으면 `https://배포주소`도 함께 추가
+4. 같은 화면(**앱 → 플랫폼 키**)에서 **JavaScript 키** 값을 복사해 `.env`의 `KAKAO_MAP_APP_KEY=` 뒤에 넣습니다.
 
 ## 3. 확인하기
 

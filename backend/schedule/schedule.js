@@ -21,7 +21,7 @@ const LESSONS = `
          l.starts_at <= now() AS started, l.ends_at <= now() AS ended,
          l.repeat_id IS NOT NULL AS repeats, l.shared_note AS "sharedNote",
          CASE WHEN p.id IS NOT NULL THEN
-           json_build_object('type', p.type, 'name', p.name, 'guide', p.guide, 'onlineUrl', p.online_url) END AS place,
+           json_build_object('type', p.type, 'name', p.name, 'address', p.address, 'lat', p.lat::float8, 'lng', p.lng::float8, 'guide', p.guide, 'onlineUrl', p.online_url) END AS place,
          EXISTS (SELECT 1 FROM change_requests r WHERE r.lesson_id = l.id AND r.status = 'pending') AS pending,
          ${RECHECK} AS recheck
   FROM lessons l
@@ -128,16 +128,17 @@ export async function checkConflict(tx, groupId, periods, exceptId) {
 // 그룹에 같은 장소가 있으면 그것을 쓰고, 없으면 새로 저장한다.
 export async function findOrAddPlace(tx, groupId, place) {
   if (!place) return null;
-  const values = [groupId, place.type, place.name, place.onlineUrl, place.guide];
+  const values = [groupId, place.type, place.name, place.address ?? null, place.lat ?? null, place.lng ?? null, place.onlineUrl ?? null, place.guide ?? null];
   const found = await tx.query(
     `SELECT id FROM places WHERE group_id = $1 AND type = $2 AND name = $3 AND deleted_at IS NULL
-       AND online_url IS NOT DISTINCT FROM $4 AND guide IS NOT DISTINCT FROM $5
+       AND address IS NOT DISTINCT FROM $4 AND lat IS NOT DISTINCT FROM $5 AND lng IS NOT DISTINCT FROM $6
+       AND online_url IS NOT DISTINCT FROM $7 AND guide IS NOT DISTINCT FROM $8
      ORDER BY is_default DESC, id LIMIT 1`,
     values,
   );
   if (found.rows[0]) return found.rows[0].id;
   const added = await tx.query(
-    'INSERT INTO places (group_id, type, name, online_url, guide) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    'INSERT INTO places (group_id, type, name, address, lat, lng, online_url, guide) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id',
     values,
   );
   return added.rows[0].id;

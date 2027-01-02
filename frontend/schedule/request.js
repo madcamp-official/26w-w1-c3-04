@@ -1,7 +1,8 @@
 // 바꿀 수업과 시간을 골라 보낸다. 학생과 학부모는 선생님에게 요청하고, 교사는 학생과 학부모에게 제안한다.
 import { api, DAYS, h, run, startPage } from '../common/common.js';
 import { addDays, dateText, dayNumber, monday, toMinutes, today } from '../common/dates.js';
-import { askReject, compareBars, drawSlots, field, loadAvailability, requestTile, scheduleBox, senderText, sentTile, timeRange } from './schedule.js';
+import { createPlaceSearch } from '../common/map.js';
+import { askReject, compareBars, drawSlots, loadAvailability, requestTile, scheduleBox, senderText, sentTile, timeRange } from './schedule.js';
 
 const $ = (selector) => document.querySelector(selector);
 const form = $('#form');
@@ -9,6 +10,7 @@ let teacher;
 let lesson; // 바꿀 수업
 let day; // 요청할 날짜
 let slot; // 요청할 시간. 아직 안 골랐으면 null
+let placeSearch;
 let loading = 0;
 
 const boxes = h('div', { class: 'two' });
@@ -38,12 +40,14 @@ async function load() {
     return;
   }
   const first = choices.find((l) => l.id === wanted) ?? choices[0];
+  const placeInput = h('input', { name: 'place', maxlength: 80, placeholder: '장소 이름' });
+  placeSearch = createPlaceSearch(placeInput, { initialPlace: first.place?.type === 'offline' ? first.place : null, onChange: drawBoxes, showPreview: true });
   form.replaceChildren(
     h('label', { class: 'field' }, '바꿀 수업', h('select', {
       name: 'lessonId', onchange(event) { pickLesson(choices.find((l) => l.id === event.target.value)); },
     }, choices.map((l) => h('option', { value: l.id, selected: l === first }, `${l.name} · ${dateText(l.date)} ${timeRange(l)}`)))),
     boxes, compare,
-    field('장소', { name: 'place', maxlength: 80, placeholder: '장소 이름', oninput: drawBoxes }),
+    h('div', { class: 'field' }, h('span', {}, '장소'), placeSearch.element),
     h('label', { class: 'field' }, '이유 (선택)', reason),
     submit, h('p', { class: 'sub center' }, teacher ? '학생이나 학부모가 답해요. 학생이 여러 명이면 모두 동의해야 일정이 바뀌어요.' : '선생님이 승인하면 일정이 바뀌어요.'));
   pickLesson(first);
@@ -64,7 +68,8 @@ const offerTile = (request) => requestTile(request, senderText(request),
 
 function pickLesson(next) {
   lesson = next;
-  form.place.value = lesson.place?.name ?? '';
+  placeSearch.setPlace(lesson.place?.type === 'offline' ? lesson.place : { name: lesson.place?.name ?? '' });
+  placeSearch.setVisible(lesson.place?.type !== 'online');
   pickDay(lesson.date, { start: lesson.start, end: lesson.end });
 }
 
@@ -119,7 +124,15 @@ async function drawDay() {
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   run(submit, async () => {
-    await api('POST', '/requests', { lessonId: lesson.id, date: day, ...slot, place: form.place.value, reason: reason.value });
+    const picked = placeSearch?.getValue();
+    await api('POST', '/requests', {
+      lessonId: lesson.id,
+      date: day,
+      ...slot,
+      place: form.place.value,
+      placeInfo: picked?.lat != null ? picked : undefined,
+      reason: reason.value,
+    });
     reason.value = '';
     await load();
     $('#sent').scrollIntoView({ block: 'nearest' });

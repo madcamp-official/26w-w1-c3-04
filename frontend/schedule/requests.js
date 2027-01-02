@@ -1,7 +1,8 @@
 // 일정 조율 (교사). 받은 요청은 시간을 확인해 승인하거나 거절한다. 내가 먼저 제안하는 화면은 /request 다.
 import { api, dot, h, run, saveOrAsk, startPage } from '../common/common.js';
 import { dateText, toMinutes } from '../common/dates.js';
-import { askReject, changeText, compareBars, drawSlots, loadAvailability, requestTile, scheduleBox, senderText, sentTile, statusBadge } from './schedule.js';
+import { renderMiniMap } from '../common/map.js';
+import { askReject, changeText, compareBars, drawSlots, loadAvailability, placeButton, requestTile, scheduleBox, senderText, sentTile, statusBadge } from './schedule.js';
 
 const $ = (selector) => document.querySelector(selector);
 let current; // 지금 보고 있는 요청
@@ -49,18 +50,21 @@ async function select(pending, request) {
 }
 
 function draw(request, result, selected) {
-  const { date, start, place } = request.new;
+  const { date, start, place, placeInfo } = request.new;
   drawSlots($('#slots'), result.slots, selected, (slot) => draw(request, result, slot),
     selected.start === start ? '요청한 시간' : '선택함');
+  const mapTarget = placeInfo?.type === 'offline' ? placeInfo : null;
   $('#detail').replaceChildren(
     h('h2', {}, `${request.who}의 요청`),
     h('div', { class: 'two' },
       scheduleBox('지금 일정', request.old, request.old.place),
       scheduleBox('바꿀 일정', { date, ...selected }, place, true)),
     request.reason ? h('p', { class: 'note' }, request.reason) : '',
+    mapTarget ? renderMiniMap(mapTarget, { height: 180 }) : null,
     h('h3', {}, `${dateText(date)} 일정 비교`),
     compareBars(result, selected),
     h('div', { class: 'row wrap end' },
+      mapTarget ? placeButton(mapTarget) : null,
       h('button', { type: 'button', class: 'button light', onclick: () => askReject(request, load) }, '거절'),
       h('button', {
         type: 'button', class: 'button',

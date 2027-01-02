@@ -1,9 +1,10 @@
 // 일정 화면들이 함께 쓰는 조각: 시간 비교 막대, 가능한 시간 목록, 장소 칸, 요청 카드.
 import { api, ask, dot, h, run } from '../common/common.js';
 import { dateText, toMinutes } from '../common/dates.js';
+import { createPlaceSearch, mapDirectionsUrl } from '../common/map.js';
 
 export const timeRange = ({ start, end }) => `${start} – ${end}`;
-export const mapLink = (place) => `https://map.naver.com/p/search/${encodeURIComponent(place.name)}`;
+export const mapLink = (place) => mapDirectionsUrl(place);
 
 export const field = (label, props) => h('label', { class: 'field' }, label, h('input', props));
 
@@ -72,24 +73,40 @@ export function drawSlots(box, slots, selected, onpick, selectedText = '선택�
 // 교사가 쓰는 장소 입력 칸. 비워 두면 장소 미정이다.
 export function placeFields(place) {
   const online = place?.type === 'online';
+  const nameInput = h('input', { name: 'placeName', value: place?.name ?? '', placeholder: '한빛 스터디카페 2층', maxlength: 80 });
+  const search = createPlaceSearch(nameInput, { initialPlace: online ? null : place });
   const link = field('수업 링크 (선택)', { name: 'onlineUrl', type: 'url', placeholder: 'https://', value: place?.onlineUrl ?? '', maxlength: 500 });
   const guide = field('찾아오는 길 (선택)', { name: 'guide', value: place?.guide ?? '', placeholder: '입구에서 왼쪽, 4인실', maxlength: 200 });
-  const show = (isOnline) => { link.hidden = !isOnline; guide.hidden = isOnline; };
+  const show = (isOnline) => {
+    link.hidden = !isOnline;
+    guide.hidden = isOnline;
+    search.setVisible(!isOnline);
+  };
   show(online);
   const choice = (value, label, checked) => h('label', {},
     h('input', { type: 'radio', name: 'placeType', value, checked, onchange: () => show(value === 'online') }), h('span', {}, label));
   return [
     h('fieldset', {}, h('legend', {}, '장소'), h('div', { class: 'choices' },
       choice('offline', '오프라인', !online), choice('online', '온라인', online))),
-    field('장소 이름', { name: 'placeName', value: place?.name ?? '', placeholder: '한빛 스터디카페 2층', maxlength: 80 }),
+    h('div', { class: 'field' }, h('span', {}, '장소 이름'), search.element),
     link, guide,
   ];
 }
 
 export function readPlaceFields(form) {
   const data = Object.fromEntries(new FormData(form));
-  const name = data.placeName.trim() || (data.placeType === 'online' ? '온라인' : '');
-  return name ? { type: data.placeType, name, onlineUrl: data.onlineUrl, guide: data.guide } : null;
+  const online = data.placeType === 'online';
+  const name = data.placeName.trim() || (online ? '온라인' : '');
+  if (!name) return null;
+  return {
+    type: data.placeType,
+    name,
+    address: online ? null : (data.placeAddress || null),
+    lat: online || !data.placeLat ? null : Number(data.placeLat),
+    lng: online || !data.placeLng ? null : Number(data.placeLng),
+    onlineUrl: data.onlineUrl,
+    guide: data.guide,
+  };
 }
 
 const STATUS = { pending: ['승인 대기', 'wait'], approved: ['승인됨', 'ok'], rejected: ['거절됨', 'no'], canceled: ['취소함', ''] };

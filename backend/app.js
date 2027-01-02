@@ -19,7 +19,7 @@ import { requestRoutes } from './schedule/requests.js';
 const frontend = path.join(import.meta.dirname, '../frontend');
 const PAGES = ['account', 'home', 'group', 'schedule', 'study']; // 화면(HTML)이 들어 있는 폴더
 
-export function createApp({ db, google, calendarClient = null, cipher = null, baseUrl }) {
+export function createApp({ db, google, calendarClient = null, cipher = null, baseUrl, kakaoMapKey = '' }) {
   const app = express();
   app.use(express.json());
 
@@ -31,6 +31,11 @@ export function createApp({ db, google, calendarClient = null, cipher = null, ba
   // 서버가 살아 있는지 확인하는 주소
   app.get('/api/health', (req, res) => {
     res.json({ ok: true });
+  });
+
+  // 화면에서 쓰는 공개 설정 (카카오맵 JavaScript 키 등)
+  app.get('/api/config', (req, res) => {
+    res.json({ kakaoMapKey: kakaoMapKey || null });
   });
 
   const calendarSync = createCalendarSync({ db, google, calendarClient, cipher });

@@ -3,13 +3,17 @@ import express from 'express';
 import { requireRole } from '../account/auth.js';
 import { UserError } from '../common/errors.js';
 import { parentIds, studentIds } from '../group/family.js';
-import { optionalText, readId, readPeriod } from '../common/input.js';
+import { optionalText, readId, readPeriod, readPlace } from '../common/input.js';
 import { notify } from '../home/notifications.js';
 import { CAN_SEE, checkConflict, dateSql, findLesson, findOrAddPlace, keepLesson, lockTeacher, shortDate, timeSql } from './schedule.js';
 
 const time = (prefix) => `json_build_object('date', ${dateSql(`r.${prefix}_starts_at`)},
   'start', ${timeSql(`r.${prefix}_starts_at`)}, 'end', ${timeSql(`r.${prefix}_ends_at`)},
-  'place', ${prefix}_place.name)`;
+  'place', ${prefix}_place.name,
+  'placeInfo', CASE WHEN ${prefix}_place.id IS NOT NULL THEN json_build_object(
+    'type', ${prefix}_place.type, 'name', ${prefix}_place.name, 'address', ${prefix}_place.address,
+    'lat', ${prefix}_place.lat::float8, 'lng', ${prefix}_place.lng::float8,
+    'guide', ${prefix}_place.guide, 'onlineUrl', ${prefix}_place.online_url) END)`;
 
 // 사용자($1)가 대신 답할 수 있는 그룹(g)의 학생(s). 학생은 본인, 학부모는 자녀다.
 const MY_STUDENTS = `SELECT s.id FROM group_members sm JOIN users s ON s.id = sm.user_id AND s.role = 'student'
@@ -97,17 +101,22 @@ export function requestRoutes({ db, calendarSync = null }) {
       const students = await studentIds(tx, lesson.groupId);
       if (byTeacher && !students.length) throw new UserError(409, '아직 참여한 학생이 없어요. 수업 상세에서 바로 바꿔 주세요.');
 
-      // 이름이 그대로면 원래 장소를 쓴다.
+      // 이름이 그대로고 좌표도 바뀌지 않았으면 원래 장소를 쓴다.
+      const submittedPlace = req.body.placeInfo ? readPlace({ type: 'offline', ...req.body.placeInfo, name: placeName ?? req.body.placeInfo.name }, '장소') : null;
       let place = lesson.place;
-      if (placeName !== (place?.name ?? null)) {
+      if (submittedPlace && (submittedPlace.name !== (place?.name ?? null) || submittedPlace.lat !== (place?.lat ?? null) || submittedPlace.lng !== (place?.lng ?? null))) {
+        place = submittedPlace;
+      } else if (placeName !== (place?.name ?? null)) {
         const known = placeName && await tx.query(
-          `SELECT type, name, online_url AS "onlineUrl", guide FROM places
+          `SELECT type, name, address, lat::float8 AS lat, lng::float8 AS lng, online_url AS "onlineUrl", guide FROM places
            WHERE group_id = $1 AND name = $2 AND deleted_at IS NULL ORDER BY is_default DESC, id LIMIT 1`,
           [lesson.groupId, placeName]);
-        place = placeName ? known.rows[0] ?? { type: 'offline', name: placeName, onlineUrl: null, guide: null } : null;
+        place = placeName ? known.rows[0] ?? { type: 'offline', name: placeName, address: null, lat: null, lng: null, onlineUrl: null, guide: null } : null;
       }
       if (lesson.date === req.body.date && lesson.start === req.body.start && lesson.end === req.body.end
-        && place?.name === lesson.place?.name) throw new UserError(400, '지금 일정과 똑같아요. 시간이나 장소를 바꿔 주세요.');
+        && place?.name === lesson.place?.name && (place?.lat ?? null) === (lesson.place?.lat ?? null) && (place?.lng ?? null) === (lesson.place?.lng ?? null)) {
+        throw new UserError(400, '지금 일정과 똑같아요. 시간이나 장소를 바꿔 주세요.');
+      }
       try {
         await checkConflict(tx, lesson.groupId, [period], lesson.id);
       } catch (error) {

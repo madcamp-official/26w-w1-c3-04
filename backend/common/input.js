@@ -23,6 +23,13 @@ export function readId(value, missing) {
   return String(value);
 }
 
+function optionalCoord(value, min, max) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min || num > max) throw new UserError(400, '지도 좌표가 올바르지 않아요.');
+  return Math.round(num * 1e6) / 1e6;
+}
+
 // 장소는 비워 둘 수 있다.
 export function readPlace(place, label = '장소 이름') {
   const name = optionalText(place?.name, label, 80);
@@ -30,9 +37,14 @@ export function readPlace(place, label = '장소 이름') {
   const online = place.type === 'online';
   const url = online ? optionalText(place.onlineUrl, '수업 링크', 500) : null;
   if (url && !/^https?:\/\//.test(url)) throw new UserError(400, '수업 링크는 https:// 로 시작해야 해요.');
+  const lat = online ? null : optionalCoord(place.lat, -90, 90);
+  const lng = online ? null : optionalCoord(place.lng, -180, 180);
   return {
     type: online ? 'online' : 'offline',
     name,
+    address: online ? null : optionalText(place.address, '주소', 200),
+    lat: lat !== null && lng !== null ? lat : null,
+    lng: lat !== null && lng !== null ? lng : null,
     onlineUrl: url,
     guide: online ? null : optionalText(place.guide, '찾아오는 길', 200),
   };

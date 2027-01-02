@@ -27,7 +27,8 @@ if (!process.env.TOKEN_ENCRYPTION_KEY && cipher) {
 }
 
 const calendarClient = createCalendarClient({ google });
-const app = createApp({ db, google, calendarClient, cipher, baseUrl });
+const kakaoMapKey = (process.env.KAKAO_MAP_APP_KEY || '').trim();
+const app = createApp({ db, google, calendarClient, cipher, baseUrl, kakaoMapKey });
 
 app.listen(port, (error) => {
   if (error) throw error;

@@ -48,16 +48,18 @@ async function saveTimes(tx, groupId, times) {
 // 기본 장소가 바뀌면 새로 추가한다. 지난 수업의 장소 기록은 그대로 남는다.
 async function savePlace(tx, groupId, place) {
   const { rows } = await tx.query(
-    'SELECT type, name, online_url FROM places WHERE group_id = $1 AND is_default AND deleted_at IS NULL',
+    'SELECT type, name, address, lat::float8 AS lat, lng::float8 AS lng, online_url FROM places WHERE group_id = $1 AND is_default AND deleted_at IS NULL',
     [groupId],
   );
   const old = rows[0];
-  if (old && place && old.type === place.type && old.name === place.name && old.online_url === place.onlineUrl) return;
+  if (old && place && old.type === place.type && old.name === place.name
+    && old.address === place.address && old.lat === place.lat && old.lng === place.lng
+    && old.online_url === place.onlineUrl) return;
   await tx.query('UPDATE places SET is_default = false WHERE group_id = $1 AND is_default', [groupId]);
   if (place) {
     await tx.query(
-      'INSERT INTO places (group_id, type, name, online_url, is_default) VALUES ($1, $2, $3, $4, true)',
-      [groupId, place.type, place.name, place.onlineUrl],
+      'INSERT INTO places (group_id, type, name, address, lat, lng, online_url, is_default) VALUES ($1, $2, $3, $4, $5, $6, $7, true)',
+      [groupId, place.type, place.name, place.address, place.lat, place.lng, place.onlineUrl],
     );
   }
 }
@@ -95,7 +97,7 @@ async function listGroups(db, user) {
                  'weekday', weekday, 'start', to_char(start_time, 'HH24:MI'), 'end', to_char(end_time, 'HH24:MI'))
                ORDER BY weekday, start_time), '[]')
           FROM group_times WHERE group_id = g.id) AS times,
-       (SELECT json_build_object('type', type, 'name', name, 'onlineUrl', online_url)
+       (SELECT json_build_object('type', type, 'name', name, 'address', address, 'lat', lat::float8, 'lng', lng::float8, 'onlineUrl', online_url)
           FROM places WHERE group_id = g.id AND is_default AND deleted_at IS NULL) AS place
      FROM class_groups g JOIN users t ON t.id = g.teacher_id
      WHERE g.status = 'active' AND (g.teacher_id = $1 OR EXISTS (
