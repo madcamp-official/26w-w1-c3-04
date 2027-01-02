@@ -275,6 +275,25 @@ a { color: inherit; }
   .grid, .grid.edit { grid-template-columns: minmax(0, 1fr); }
   .page-head { flex-wrap: wrap; gap: 12px; min-height: 0; margin-top: 0; padding: 8px 0; }
 }
+/* 화면을 내리면 상단 바가 얇아진다(common.js가 small을 붙인다).
+   줄어든 높이 42px만큼 아래 여백을 늘려서 카드가 갑자기 밀려 올라오지 않게 한다 */
+@media (min-width: 961px) {
+  .page-head { height: 98px; min-height: 0; transition: height .18s, margin-bottom .18s, padding .18s; }
+  .page-head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: font-size .18s; }
+  .page-head > div { min-width: 0; }
+  .page-head > img { transition: width .18s, height .18s; }
+  .page-head .button { transition: min-height .18s, font-size .18s; }
+  .page-head.small { gap: 14px; height: 56px; margin-bottom: 42px; padding: 0; }
+  .page-head.small > img { width: 26px; height: 26px; }
+  .page-head.small > div:not(.actions) { display: flex; align-items: center; gap: 10px; }
+  .page-head.small h1 { font-size: 17px; }
+  .page-head.small .back { flex: none; }
+  .page-head.small .summary { display: none; }
+  .page-head.small .button { min-height: 36px; padding: 0 14px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-head, .page-head * { transition: none !important; }
+}
 .link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
 dialog.card { width: min(420px, calc(100vw - 24px)); border: 0; }
 dialog.card:not([open]) { display: none; }
