@@ -1,15 +1,13 @@
-// 캘린더. 교사는 한 주를 시간표로, 학생과 학부모는 한 달을 달력으로 본다.
+// 캘린더. 교사, 학생, 학부모 모두 한 달을 달력으로 본다.
 // 수업 블록은 그룹 색으로 칠하고, 보고 싶은 수업만 골라 볼 수 있다.
 // Google 캘린더를 연결하면 수업 일정이 양방향 동기화되고 개인 Google 일정도 함께 표시된다.
 import { api, ask, DAYS, dot, h, run, startPage } from '../common/common.js';
 import {
-  addDays, dateText, dayNumber, firstDay, isDate, lastDay, monday, monthText, nextMonth, toMinutes, toTime, today, weekday,
+  addDays, firstDay, isDate, lastDay, monthText, nextMonth, today, weekday,
 } from '../common/dates.js';
-import { textOn } from '../common/colors.js';
-import { timeRange } from './schedule.js';
 import { syncIfOld } from './sync.js';
+import { dayLabel, googleBlock, lessonBlock, loadEvents } from './week.js';
 
-const HOUR = 56; // 한 시간의 높이(px). style.css의 .week와 같아야 한다.
 const box = document.querySelector('#calendar');
 const syncBox = document.querySelector('#google-sync');
 const statusMessage = document.querySelector('.message');
@@ -85,94 +83,6 @@ function formatSyncTime(iso) {
   }).format(parsed);
 }
 
-const note = (lesson) => {
-  if (lesson.status === 'canceled') return '휴강';
-  if (lesson.recheck) return '재확인 필요';
-  return lesson.pending ? '변경 요청 중' : null;
-};
-
-// 수업 블록. 누르면 수업 상세로 간다.
-function lessonBlock(lesson) {
-  const state = lesson.status === 'canceled' ? 'canceled' : lesson.recheck ? 'recheck' : lesson.pending ? 'pending' : !teacher && lesson.ended ? 'past' : '';
-  const text = [lesson.name, `${dateText(lesson.date)} ${timeRange(lesson)}`, lesson.place?.name ?? '장소 미정', note(lesson)].filter(Boolean);
-  const link = h('a', { class: `lesson ${state}`, href: `/lesson?id=${lesson.id}`, title: text.join('\n'), 'aria-label': text.join(', ') },
-    h('strong', {}, lesson.name),
-    note(lesson) ? h('span', { class: 'state' }, note(lesson)) : null,
-    teacher || !note(lesson) ? h('span', {}, timeRange(lesson)) : null,
-    teacher && !note(lesson) ? h('span', {}, lesson.place?.name ?? '장소 미정') : null);
-  link.style.setProperty('--color', lesson.color);
-  link.style.setProperty('--text', textOn(lesson.color));
-  return link;
-}
-
-// 개인 Google 캘린더 일정 블록. 클릭하면 Google 캘린더에서 열 수 있다.
-function googleBlock(event) {
-  const time = event.allDay ? '종일 일정' : `${event.start} – ${event.end}`;
-  const text = [`Google 일정: ${event.title}`, `${dateText(event.date)} ${time}`, event.location].filter(Boolean);
-  const link = event.htmlLink && { href: event.htmlLink, target: '_blank', rel: 'noopener noreferrer' };
-  return h(link ? 'a' : 'div', { class: 'lesson google-event', title: text.join('\n'), 'aria-label': text.join(', '), role: link ? null : 'group', ...link },
-    h('strong', {}, `G · ${event.title}`), h('span', {}, time), teacher && event.location ? h('span', {}, event.location) : null);
-}
-
-const dayLabel = (day) => h('span', { class: day === today() ? 'day today' : 'day', 'aria-current': day === today() ? 'date' : null }, dayNumber(day));
-
-// 겹치는 수업과 Google 일정을 옆으로 나란히 놓는다.
-function placeInDay(items, firstMinute) {
-  const sorted = [...items].sort((a, b) => toMinutes(a.start) - toMinutes(b.start) || toMinutes(a.end) - toMinutes(b.end));
-  const result = [];
-  let group = [];
-  let groupEnd = 0;
-  const flush = () => {
-    const lanes = Math.max(0, ...group.map((item) => item.lane + 1));
-    for (const { item, lane } of group) {
-      const element = item.kind === 'google' ? googleBlock(item) : lessonBlock(item);
-      const start = toMinutes(item.start);
-      const end = Math.max(start + 30, toMinutes(item.end));
-      element.style.top = `${((start - firstMinute) / 60) * HOUR + 2}px`;
-      element.style.height = `${((end - start) / 60) * HOUR - 4}px`;
-      element.style.left = `calc(${(lane / lanes) * 100}% + 4px)`;
-      element.style.width = `calc(${100 / lanes}% - 8px)`;
-      result.push(element);
-    }
-    group = [];
-  };
-  for (const item of sorted) {
-    const start = toMinutes(item.start);
-    const end = Math.max(start + 30, toMinutes(item.end));
-    if (start >= groupEnd) flush();
-    let lane = 0;
-    while (group.some((other) => other.lane === lane && Math.max(toMinutes(other.item.start) + 30, toMinutes(other.item.end)) > start)) {
-      lane += 1;
-    }
-    group.push({ item, lane });
-    groupEnd = Math.max(group.length === 1 ? 0 : groupEnd, end);
-  }
-  flush();
-  return result;
-}
-
-function drawWeek(from, lessons, googleEvents) {
-  const items = [
-    ...lessons.map((l) => ({ ...l, kind: 'lesson' })),
-    ...googleEvents.map((e) => ({ ...e, kind: 'google' })),
-  ];
-  const first = Math.min(10, ...items.map((item) => Math.floor(toMinutes(item.start) / 60)));
-  const last = Math.max(22, ...items.map((item) => Math.ceil(toMinutes(item.end) / 60)));
-  const hours = Array.from({ length: last - first + 1 }, (_, i) => h('span', {}, toTime((first + i) * 60)));
-  const days = DAYS.map((name, i) => ({ name, date: addDays(from, i) }));
-
-  box.className = 'week';
-  box.replaceChildren(
-    h('span'), ...days.map((day) => h('div', { class: 'week-head' }, h('strong', {}, day.name), dayLabel(day.date))),
-    h('div', { class: 'hours' }, hours),
-    ...days.map((day) => {
-      const dayItems = items.filter((item) => item.date === day.date);
-      const column = h('div', { class: 'week-day' }, placeInDay(dayItems, first * 60));
-      column.style.height = `${(last - first) * HOUR}px`;
-      return column;
-    }));
-}
-
 function drawMonth(from, to, lessons, googleEvents) {
   const cells = Array.from({ length: weekday(from) - 1 }, () => h('div', { class: 'month-day blank' }));
   for (let day = from; day <= to; day = addDays(day, 1)) {
@@ -184,13 +94,6 @@ function drawMonth(from, to, lessons, googleEvents) {
   }
   box.className = 'month';
   box.replaceChildren(...DAYS.map((name) => h('div', { class: 'month-head sub' }, name)), ...cells);
-}
-
-function renderHeaderActions() {
-  const actions = document.querySelector('#actions');
-  if (!actions) return;
-  // 교사의 수업 등록은 수업 그룹 화면에서 한다.
-  if (!teacher) actions.replaceChildren(h('a', { class: 'button white', href: '/request' }, '일정 변경 요청'));
 }
 
 function renderSyncPanel() {
@@ -218,7 +121,7 @@ function renderSyncPanel() {
             h('strong', {}, 'Google 캘린더 동기화'),
             h('span', { class: 'badge' }, '미연결')),
           h('p', { class: 'sub' }, teacher
-            ? '연결하면 수업 일정이 Google 캘린더와 양방향 동기화되고, 개인 일정도 시간표와 가능 시간 계산에 반영돼요.'
+            ? '연결하면 수업 일정이 Google 캘린더와 양방향 동기화되고, 개인 일정도 달력과 가능 시간 계산에 반영돼요.'
             : '연결하면 수업 일정이 내 Google 캘린더에 자동 저장되고, 개인 일정도 달력과 가능 시간 계산에 함께 보여요.')),
         h('a', { class: 'button', href: '/auth/google/calendar' }, 'Google 캘린더 연결')),
     );
@@ -238,7 +141,6 @@ function renderSyncPanel() {
         await api('DELETE', '/calendar/connection');
         syncState = await api('GET', '/calendar/status');
         renderSyncPanel();
-        renderHeaderActions();
         renderLegend();
         await draw();
         showNotice('Google 캘린더 연결을 해제했어요.', true);
@@ -278,7 +180,6 @@ function renderSyncPanel() {
         showNotice('대상 캘린더를 선택했어요. 준비되면 "지금 동기화" 버튼을 눌러 동기화해 주세요.', true);
       }
       renderSyncPanel();
-      renderHeaderActions();
       renderLegend();
       await draw();
     };
@@ -332,7 +233,6 @@ function renderSyncPanel() {
       showNotice('대상 캘린더를 바꿨어요. 선택한 캘린더의 개인 일정만 표시되며, "지금 동기화"를 누르면 새 캘린더와 수업이 동기화됩니다.', true);
     }
     renderSyncPanel();
-    renderHeaderActions();
     renderLegend();
     await draw();
   };
@@ -386,22 +286,14 @@ function renderSyncPanel() {
 }
 
 async function draw() {
-  const from = teacher ? monday(date) : firstDay(date);
-  const to = teacher ? addDays(from, 6) : lastDay(date);
+  const from = firstDay(date);
+  const to = lastDay(date);
   const mine = ++loading;
-  const shouldFetchGoogle = Boolean(
-    syncState?.connected && syncState?.status === 'connected' && syncState?.calendarSelected && syncState?.pullEnabled,
-  );
-  const [lessons, googleEvents] = await Promise.all([
-    api('GET', `/lessons?from=${from}&to=${to}`),
-    shouldFetchGoogle ? api('GET', `/calendar/google-events?from=${from}&to=${to}`).catch(() => []) : Promise.resolve([]),
-  ]);
+  const events = await loadEvents(from, to, syncState);
   if (mine !== loading) return; // 그 사이에 다른 날짜로 넘어갔다
 
-  shown = { from, to, lessons, googleEvents };
-  document.querySelector('#range').textContent = teacher
-    ? `${monthText(from)} ${dayNumber(from)}일 – ${from.slice(0, 7) === to.slice(0, 7) ? '' : `${Number(to.slice(5, 7))}월 `}${dayNumber(to)}일`
-    : monthText(from);
+  shown = { from, to, ...events };
+  document.querySelector('#range').textContent = monthText(from);
   history.replaceState(null, '', `?date=${date}`);
   paint();
 }
@@ -414,10 +306,9 @@ function paint() {
   const empty = document.querySelector('#empty');
   empty.hidden = lessons.length > 0 || googleEvents.length > 0;
   if (shown.lessons.length || shown.googleEvents.length) empty.replaceChildren('체크한 수업 중에는 보여 줄 일정이 없어요.');
-  else if (teacher) empty.replaceChildren('이번 주에는 등록한 수업이 없어요. 수업은 ', h('a', { href: '/groups' }, '수업 그룹'), '에서 등록해요.');
+  else if (teacher) empty.replaceChildren('이 달에는 등록한 수업이 없어요. 수업은 ', h('a', { href: '/groups' }, '수업 그룹'), '에서 등록해요.');
   else empty.replaceChildren('이 달에는 수업이 없어요.');
-  if (teacher) drawWeek(shown.from, lessons, googleEvents);
-  else drawMonth(shown.from, shown.to, lessons, googleEvents);
+  drawMonth(shown.from, shown.to, lessons, googleEvents);
 }
 
 document.querySelectorAll('#filter [name=view]').forEach((input) => input.addEventListener('change', () => {
@@ -429,14 +320,13 @@ const go = (selector, next) => document.querySelector(selector).addEventListener
   date = next();
   run(event.currentTarget, draw);
 });
-go('#prev', () => (teacher ? addDays(date, -7) : firstDay(addDays(firstDay(date), -1))));
-go('#next', () => (teacher ? addDays(date, 7) : nextMonth(date)));
+go('#prev', () => firstDay(addDays(firstDay(date), -1)));
+go('#next', () => nextMonth(date));
 go('#today', today);
 
 run(null, async () => {
   const me = await startPage('캘린더');
   teacher = me.role === 'teacher';
-  renderHeaderActions();
 
   const [groups, status] = await Promise.all([
     api('GET', '/groups'),
@@ -445,7 +335,6 @@ run(null, async () => {
   myGroups = groups;
   syncState = status;
   renderSyncPanel();
-  renderHeaderActions();
   renderLegend();
 
   await draw();

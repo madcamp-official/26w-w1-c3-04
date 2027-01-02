@@ -1,32 +1,39 @@
-// 일정 조율 (교사). 받은 요청은 시간을 확인해 승인하거나 거절한다. 내가 먼저 제안하는 화면은 /request 다.
+// 일정 조율. 교사는 받은 요청에, 학생과 학부모는 선생님의 제안에 답한다. 내가 먼저 보내는 화면은 /request 다.
 import { api, dot, h, run, saveOrAsk, startPage } from '../common/common.js';
 import { dateText, toMinutes } from '../common/dates.js';
 import { renderMiniMap } from '../common/map.js';
 import { askReject, changeText, compareBars, drawSlots, loadAvailability, placeButton, requestTile, scheduleBox, senderText, sentTile, statusBadge } from './schedule.js';
+import { createMyWeek } from './week.js';
 
 const $ = (selector) => document.querySelector(selector);
+const myWeek = createMyWeek($('#my-week'));
+let teacher;
 let current; // 지금 보고 있는 요청
 let loading = 0;
+
+const titleOf = (request) => (request.fromTeacher ? '선생님의 제안' : `${request.who}의 요청`);
 
 async function load() {
   const requests = await api('GET', '/requests');
   const pending = requests.filter((r) => r.canAnswer);
-  const sent = requests.filter((r) => r.mine && r.status === 'pending');
+  // 나는 동의했고 다른 학생의 답을 기다리는 제안
+  const agreed = requests.filter((r) => r.status === 'pending' && !r.canAnswer && r.fromTeacher && !r.mine);
+  const sent = requests.filter((r) => r.status === 'pending' && !r.canAnswer && !agreed.includes(r));
   const done = requests.filter((r) => r.status !== 'pending').slice(0, 10);
 
-  $('#count').textContent = `받은 요청 ${pending.length}개`;
-  $('#history-card').hidden = !done.length;
-  $('#history').replaceChildren(...done.map((request) => requestTile(request, senderText(request))));
+  $('#count').textContent = `받은 ${teacher ? '요청' : '제안'} ${pending.length}개`;
+  $('#pending').replaceChildren(pending.length ? '' : h('p', { class: 'sub' }, `답할 ${teacher ? '요청이' : '제안이'} 없어요.`));
+  $('#agreed').hidden = !agreed.length;
+  $('#agreed').replaceChildren(...agreed.map((request) => requestTile(request, senderText(request),
+    h('p', { class: 'sub' }, '동의했어요. 다른 학생의 답을 기다리고 있어요.'))));
   $('#sent-card').hidden = !sent.length;
   $('#sent').replaceChildren(...sent.map((request) => sentTile(request, load)));
-  if (!pending.length) $('#pending').replaceChildren(h('p', { class: 'sub' }, '답할 요청이 없어요.'));
-  if (!pending.length) {
-    $('#detail').replaceChildren(h('h2', {}, '먼저 일정을 조율해 보세요'),
-      h('p', {}, '바꾸고 싶은 수업과 시간을 골라 보내면 학생이나 학부모가 답해요. 모두 동의하면 일정이 바뀌어요.'),
-      h('a', { class: 'button', href: '/request' }, '일정 조율하기'));
-  }
-  $('#slot-card').hidden = !pending.length;
-  if (pending.length) await select(pending, pending[0]);
+  $('#history-card').hidden = !done.length;
+  $('#history').replaceChildren(...done.map((request) => requestTile(request, senderText(request))));
+  $('#detail').hidden = !pending.length;
+  $('#slot-card').hidden = !teacher || !pending.length; // 시간을 고쳐서 승인하는 것은 교사만 할 수 있다
+  // 답할 것이 있으면 바꿀 날짜가 있는 주를 함께 보여 준다
+  await Promise.all(pending.length ? [select(pending, pending[0])] : [myWeek.show()]);
 }
 
 async function select(pending, request) {
@@ -35,15 +42,16 @@ async function select(pending, request) {
   $('#pending').replaceChildren(...pending.map((item) => h('button', {
     type: 'button', class: 'tile pick', 'aria-pressed': String(item === request),
     onclick: () => { if (item !== current) run(null, () => select(pending, item)); },
-  }, h('span', { class: 'row' }, h('strong', { class: 'grow' }, item.who), statusBadge(item.status)),
+  }, h('span', { class: 'row' }, h('strong', { class: 'grow' }, senderText(item)), statusBadge(item.status)),
   h('span', { class: 'row' }, dot(item.color), item.name), changeText(item))));
   $('#slots').replaceChildren();
-  $('#detail').replaceChildren(h('h2', {}, `${request.who}의 요청`));
+  $('#detail').replaceChildren(h('h2', {}, titleOf(request)));
 
   const { date, start, end } = request.new;
-  const result = await loadAvailability({
-    groupId: request.groupId, lessonId: request.lessonId, date, minutes: toMinutes(end) - toMinutes(start),
-  });
+  const [result] = await Promise.all([
+    loadAvailability({ groupId: request.groupId, lessonId: request.lessonId, date, minutes: toMinutes(end) - toMinutes(start) }),
+    myWeek.show(date),
+  ]);
   if (mine !== loading) return;
   $('#slot-date').textContent = dateText(date);
   draw(request, result, { start, end });
@@ -51,16 +59,18 @@ async function select(pending, request) {
 
 function draw(request, result, selected) {
   const { date, start, place, placeInfo } = request.new;
-  drawSlots($('#slots'), result.slots, selected, (slot) => draw(request, result, slot),
-    selected.start === start ? '요청한 시간' : '선택함');
+  if (teacher) {
+    drawSlots($('#slots'), result.slots, selected, (slot) => draw(request, result, slot),
+      selected.start === start ? '요청한 시간' : '선택함');
+  }
   const mapTarget = placeInfo?.type === 'offline' ? placeInfo : null;
   $('#detail').replaceChildren(
-    h('h2', {}, `${request.who}의 요청`),
+    h('h2', {}, titleOf(request)),
     h('div', { class: 'two' },
       scheduleBox('지금 일정', request.old, request.old.place),
       scheduleBox('바꿀 일정', { date, ...selected }, place, true)),
     request.reason ? h('p', { class: 'note' }, request.reason) : '',
-    mapTarget ? renderMiniMap(mapTarget, { height: 180 }) : null,
+    mapTarget ? renderMiniMap(mapTarget, { height: 180 }) : '',
     h('h3', {}, `${dateText(date)} 일정 비교`),
     compareBars(result, selected),
     h('div', { class: 'row wrap end' },
@@ -70,10 +80,11 @@ function draw(request, result, selected) {
         type: 'button', class: 'button',
         onclick: (event) => run(event.currentTarget, () => saveOrAsk(
           (force) => api('POST', `/requests/${request.id}/approve`, { date, ...selected, force }), load)),
-      }, '승인하기')));
+      }, teacher ? '승인하기' : '동의하기')));
 }
 
 run(null, async () => {
-  await startPage('일정 조율', { only: ['teacher'] });
+  teacher = (await startPage('일정 조율')).role === 'teacher';
+  if (teacher) $('#sent-title').textContent = '보낸 제안';
   await load();
 });
