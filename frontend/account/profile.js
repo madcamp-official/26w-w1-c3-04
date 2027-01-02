@@ -47,18 +47,25 @@ function head(editing) {
 }
 
 const accountCard = () => h('section', { class: 'card account' }, h('h2', {}, '계정 정보'), head(false),
-  h('div', {}, info('연락처', profile.phone ?? '아직 없어요'), info('가입일', joined())));
+  h('div', {}, info('연락처', profile.phone ?? '아직 없어요'),
+    profile.role === 'teacher' ? [info('출신 중학교', profile.middleSchool ?? '아직 없어요'), info('출신 고등학교', profile.highSchool ?? '아직 없어요')] : null,
+    info('가입일', joined())));
 
 const editCard = () => h('form', { class: 'card account', id: 'edit', onsubmit: save }, h('h2', {}, '계정 정보'), head(true),
   h('div', { class: 'two' },
     h('label', { class: 'field' }, '이름', h('input', { name: 'name', value: profile.name, maxlength: 30, required: true, autocomplete: 'name' })),
-    h('label', { class: 'field' }, '연락처 (선택)', h('input', { name: 'phone', type: 'tel', value: profile.phone ?? '', maxlength: 20, placeholder: '010-0000-0000', autocomplete: 'tel' }))),
+    h('label', { class: 'field' }, '연락처 (선택)', h('input', { name: 'phone', type: 'tel', value: profile.phone ?? '', maxlength: 20, placeholder: '010-0000-0000', autocomplete: 'tel' })),
+    profile.role === 'teacher' ? [
+      h('label', { class: 'field' }, '출신 중학교 (선택)', h('input', { name: 'middleSchool', value: profile.middleSchool ?? '', maxlength: 40 })),
+      h('label', { class: 'field' }, '출신 고등학교 (선택)', h('input', { name: 'highSchool', value: profile.highSchool ?? '', maxlength: 40 })),
+    ] : null),
+  profile.role === 'teacher' ? h('p', { class: 'sub' }, '출신 학교를 적으면 내 수업의 학생과 학부모에게 보여요.') : null,
   h('p', { class: 'sub' }, '역할과 가입일, Google 계정은 바꿀 수 없어요.'));
 
 const infoCard = (editing) => h('section', { class: 'card' },
   h('div', { class: 'row' }, h('h2', { class: 'grow' }, profile.role === 'parent' ? '자녀 정보' : '수업 정보'),
     profile.role !== 'teacher' && !editing ? h('a', { class: 'button light', href: '/invite' }, '+ 수업 추가') : null),
-  h('div', { class: 'grid three info-tiles' }, profile.info.map(([label, value]) => h('div', { class: 'tile' }, h('p', { class: 'sub' }, label), h('strong', {}, value)))));
+  h('div', { class: 'grid three info-tiles' }, profile.info.map(([label, value, note]) => h('div', { class: 'tile' }, h('p', { class: 'sub' }, label), h('strong', {}, value), note ? h('p', { class: 'sub' }, note) : null))));
 
 // 누르면 바로 저장된다. 저장하지 못하면 원래대로 돌린다.
 const noticeCard = () => h('section', { class: 'card' }, h('h2', {}, '알림 설정'), h('div', {}, NOTICES[profile.role].map(([key, label]) => {

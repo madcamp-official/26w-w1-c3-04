@@ -8,14 +8,14 @@
 | GET | /auth/google/calendar | Google 캘린더 연결 시작 | 주소 뒤에 `next`(home, invite, 선택) | Google 화면으로 이동 | 로그인 |
 | GET | /api/me | 내 정보 | 없음 | `{ name, role, email, photoUrl, unread }` (`unread`는 새 알림이 있는지) | 로그인 |
 | POST | /api/logout | 로그아웃 | 없음 | `{ ok }` | 필요 없음 |
-| GET | /api/profile | 프로필과 역할별 정보 | 없음 | `{ name, role, email, phone, photoUrl, joinedDate, notify, info }` | 로그인 |
-| PUT | /api/profile | 이름과 연락처 바꾸기 | `{ name, phone }` | `{ ok }` | 로그인 |
+| GET | /api/profile | 프로필과 역할별 정보 | 없음 | `{ name, role, email, phone, photoUrl, joinedDate, notify, info }`. 교사는 `middleSchool, highSchool`도 줌 | 로그인 |
+| PUT | /api/profile | 이름과 연락처 바꾸기. 출신 학교는 교사만, 비워도 됨 | `{ name, phone, middleSchool, highSchool }` | `{ ok }` | 로그인 |
 | PUT | /api/profile/notify | 알림 켜고 끄기. 보낸 것만 바뀜 | `{ schedule, homework, feedback }` (true, false) | `{ ok }` | 로그인 |
 | GET | /api/profile/photo | 내가 올린 사진 | 없음 | 사진 | 로그인 |
 | PUT | /api/profile/photo | 사진 바꾸기 (JPG, PNG, 5MB까지) | 본문은 파일 | `{ photoUrl }` | 로그인 |
 | DELETE | /api/profile/photo | 기본 이미지로 바꾸기 | 없음 | `{ ok }` | 로그인 |
 | GET | /api/groups | 내 수업 그룹 목록. 교사에게는 학생 명단과 초대 코드도 줌 | 없음 | 그룹 목록 | 로그인 |
-| POST | /api/groups | 그룹 만들기 | `{ name, subject, color, times, place }` | `{ id, studentCode }` | 교사 |
+| POST | /api/groups | 그룹 만들기 | `{ name, subject, schoolLevel, color, times, place }`. schoolLevel은 `elementary`, `middle`, `high` | `{ id, studentCode }` | 교사 |
 | PUT | /api/groups/:id | 그룹 고치기 | 만들기와 같음 | `{ ok }` | 만든 교사 |
 | POST | /api/groups/:id/archive | 그룹 보관 | 없음 | `{ ok }` | 만든 교사 |
 | POST | /api/groups/:id/codes | 새 초대 코드 | `{}` 또는 `{ studentId }`(학부모 코드) | `{ code }` | 만든 교사 |

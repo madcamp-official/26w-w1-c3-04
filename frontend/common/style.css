@@ -549,6 +549,7 @@ label.unit { cursor: pointer; }
   #children { width: 100%; }
 }
 .grid.three.info-tiles { margin-top: 0; gap: 12px; }
+.info-tiles .tile { word-break: keep-all; }
 
 /* 물어보는 창: 오른쪽 위 X, 버튼은 나란히 놓고 낱말 중간에서 줄을 바꾸지 않는다 */
 dialog.card { position: fixed; word-break: keep-all; }
