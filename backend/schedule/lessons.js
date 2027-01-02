@@ -34,18 +34,26 @@ export function lessonRoutes({ db, calendarSync = null }) {
 
   // 하루 동안 누가 언제 바쁜지와, 모두 가능한 시간
   router.get('/availability', anyone, async (req, res) => {
-    const group = await findGroup(db, req.user.id, readId(req.query.groupId, '그룹을 찾을 수 없어요.'));
+    const groupId = readId(req.query.groupId, '그룹을 찾을 수 없어요.');
     const date = readDate(req.query.date);
     const minutes = Number(req.query.minutes);
     if (!Number.isInteger(minutes) || minutes < 30 || minutes > 720) throw new UserError(400, '수업은 30분 이상, 12시간 이하여야 해요.');
-    const moving = req.query.lessonId ? await findLesson(db, req.user.id, readId(req.query.lessonId, '수업을 찾을 수 없어요.')) : null;
+    const movingId = req.query.lessonId ? readId(req.query.lessonId, '수업을 찾을 수 없어요.') : null;
+    // 서로 기다릴 필요가 없는 것은 한꺼번에 찾는다. 볼 수 없는 그룹이면 findGroup이 여기서 막는다.
+    const [group, moving, people] = await Promise.all([
+      findGroup(db, req.user.id, groupId),
+      movingId ? findLesson(db, req.user.id, movingId) : null,
+      findPeople(db, groupId),
+    ]);
     if (moving && moving.groupId !== group.id) throw new UserError(404, '수업을 찾을 수 없어요.');
 
     const open = koreaTime(date, OPEN);
     const close = koreaTime(date, CLOSE);
-    const people = await findPeople(db, group.id);
-    const lessonBusy = await findBusy(db, people, open, close, moving?.id);
-    const externalBusy = calendarSync ? await calendarSync.findExternalBusy(people, open, close, moving) : [];
+    const [lessonBusy, externalBusy, children] = await Promise.all([
+      findBusy(db, people, open, close, moving?.id),
+      calendarSync ? calendarSync.findExternalBusy(people, open, close, moving) : [],
+      req.user.role === 'teacher' ? null : db.query('SELECT student_id FROM parent_children WHERE parent_id = $1', [req.user.id]),
+    ]);
     const busy = [...lessonBusy, ...externalBusy];
 
     const slots = [];
@@ -56,9 +64,8 @@ export function lessonRoutes({ db, calendarSync = null }) {
 
     // 학생과 학부모에게는 다른 학생의 이름을 알려 주지 않는다.
     let named = new Set(people.map((p) => p.id));
-    if (req.user.role !== 'teacher') {
-      const { rows } = await db.query('SELECT student_id FROM parent_children WHERE parent_id = $1', [req.user.id]);
-      named = new Set([group.teacher_id, req.user.id, ...rows.map((row) => row.student_id)]);
+    if (children) {
+      named = new Set([group.teacher_id, req.user.id, ...children.rows.map((row) => row.student_id)]);
     }
     const lines = new Map();
     for (const person of people) {

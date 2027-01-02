@@ -1,6 +1,6 @@
 // 프로필 설정. 이름, 연락처, 사진, 알림 설정을 보고 바꾼다. 역할, 가입일, Google 계정은 바꿀 수 없다.
 import express from 'express';
-import { requireRole } from './auth.js';
+import { forgetUser, requireRole } from './auth.js';
 import { UserError } from '../common/errors.js';
 import { optionalText, text } from '../common/input.js';
 import { CAN_SEE, dateSql } from '../schedule/schedule.js';
@@ -95,23 +95,24 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
   router.use(requireRole('teacher', 'student', 'parent'));
 
   router.get('/', async (req, res) => {
-    const { rows: [user] } = await db.query(
-      `SELECT name, role, email, phone, middle_school AS "middleSchool", high_school AS "highSchool", school, photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
-              json_build_object('schedule', notify_schedule, 'homework', notify_homework, 'feedback', notify_feedback) AS notify
-       FROM users WHERE id = $1`,
-      [req.user.id],
-    );
+    const isTeacher = req.user.role === 'teacher';
+    const [{ rows: [user] }, info, classes, family] = await Promise.all([
+      db.query(
+        `SELECT name, role, email, phone, middle_school AS "middleSchool", high_school AS "highSchool", school, photo_url AS "photoUrl", ${dateSql('created_at')} AS "joinedDate",
+                json_build_object('schedule', notify_schedule, 'homework', notify_homework, 'feedback', notify_feedback) AS notify
+         FROM users WHERE id = $1`,
+        [req.user.id],
+      ),
+      findInfo(db, req.user),
+      isTeacher ? [] : findClasses(db, req.user),
+      isTeacher ? null : findFamily(db, req.user.id),
+    ]);
     // 학생에게는 피드백이 있다는 것도 알리지 않는다.
     if (user.role === 'student') delete user.notify.feedback;
     // 출신 학교는 교사에게만, 재학 학교는 학생에게만 있는 칸이다.
     if (user.role !== 'teacher') { delete user.middleSchool; delete user.highSchool; }
     if (user.role !== 'student') delete user.school;
-    const [info, classes, family] = await Promise.all([
-      findInfo(db, req.user),
-      findClasses(db, req.user),
-      user.role === 'teacher' ? null : findFamily(db, req.user.id),
-    ]);
-    res.json({ ...user, info, ...(user.role === 'teacher' ? {} : { family, classes }) });
+    res.json({ ...user, info, ...(isTeacher ? {} : { family, classes }) });
   });
 
   router.put('/', async (req, res) => {
@@ -126,6 +127,7 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
     await db.query('UPDATE users SET name = $2, phone = $3, middle_school = $4, high_school = $5, school = $6 WHERE id = $1', [
       req.user.id, name, phone, middleSchool, highSchool, school,
     ]);
+    forgetUser(req.user.id);
     res.json({ ok: true });
   });
 
@@ -160,6 +162,7 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
       );
       await tx.query('UPDATE users SET photo_url = $2 WHERE id = $1', [req.user.id, photoUrl]);
     });
+    forgetUser(req.user.id);
     res.json({ photoUrl });
   });
 
@@ -169,6 +172,7 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
       await tx.query('DELETE FROM profile_photos WHERE user_id = $1', [req.user.id]);
       await tx.query('UPDATE users SET photo_url = NULL WHERE id = $1', [req.user.id]);
     });
+    forgetUser(req.user.id);
     res.json({ ok: true });
   });
 
@@ -245,6 +249,7 @@ export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }
       await tx.query('DELETE FROM google_calendars WHERE user_id = $1', [userId]);
       await tx.query('DELETE FROM users WHERE id = $1', [userId]);
     });
+    forgetUser(userId);
     if (refreshToken && google?.revokeToken) {
       await google.revokeToken(refreshToken).catch(() => {});
     }

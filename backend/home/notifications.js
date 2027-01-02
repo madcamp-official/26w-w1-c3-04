@@ -22,6 +22,14 @@ export async function notify(db, userIds, { type, title, body = null, link = nul
 export function tellLateHomeworks(db) {
   return async (req, res, next) => {
     if (req.user?.role !== 'teacher') return next();
+    // 알릴 것이 있는 날은 드물어서, 있는지만 먼저 가볍게 확인한다.
+    const { rowCount } = await db.query(
+      `SELECT 1 FROM homeworks h JOIN class_groups g ON g.id = h.group_id
+       WHERE g.teacher_id = $1 AND g.status = 'active'
+         AND h.deleted_at IS NULL AND h.due_at <= now() AND h.late_told_at IS NULL LIMIT 1`,
+      [req.user.id],
+    );
+    if (!rowCount) return next();
     await db.transaction(async (tx) => {
       const { rows } = await tx.query(
         `UPDATE homeworks h SET late_told_at = now() FROM class_groups g

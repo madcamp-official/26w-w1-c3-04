@@ -134,16 +134,18 @@ run(null, async () => {
   $('h1').textContent = `안녕하세요, ${me.name}${title}`;
 
   const from = firstDay(today());
-  const [groups, all, requests, progress, homeworks, feedback, past, calendar, archived] = await Promise.all([
+  // Google의 답은 늦을 수 있어서, 나머지를 먼저 보여 주고 따로 기다린다.
+  api('GET', '/calendar/status').then((calendar) => {
+    showCalendarLink(calendar);
+    return syncIfOld(calendar);
+  }).then((changed) => { if (changed) location.reload(); }).catch(() => {});
+  const [groups, all, requests, progress, homeworks, feedback, past, archived] = await Promise.all([
     api('GET', '/groups'), api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`), api('GET', '/requests'),
     api('GET', '/progress'), api('GET', '/homeworks'),
     me.role === 'student' ? null : api('GET', '/feedbacks'),
     me.role === 'student' ? api('GET', `/lessons?from=${addDays(today(), -30)}&to=${today()}`) : null,
-    api('GET', '/calendar/status').catch(() => null),
     teacher ? [] : api('GET', '/groups/archived'), // 교사는 그룹 편집에서 본다
   ]);
-  showCalendarLink(calendar);
-  syncIfOld(calendar).then((changed) => { if (changed) location.reload(); });
   const lessons = all.filter((lesson) => lesson.status !== 'canceled');
   const coming = lessons.filter((lesson) => !lesson.ended);
   const todays = lessons.filter((lesson) => lesson.date === today());

@@ -17,6 +17,7 @@ let date = isDate(wanted) ? wanted : today();
 let teacher;
 let loading = 0;
 let syncState = null;
+let statusLoading = null; // syncState를 기다리는 요청
 let myGroups = [];
 let shown = null; // 지금 기간(from, to)에 있는 모든 일정
 
@@ -289,23 +290,24 @@ async function draw() {
   const from = firstDay(date);
   const to = lastDay(date);
   const mine = ++loading;
-  const events = await loadEvents(from, to, syncState);
-  if (mine !== loading) return; // 그 사이에 다른 날짜로 넘어갔다
-
-  shown = { from, to, ...events };
-  document.querySelector('#range').textContent = monthText(from);
-  history.replaceState(null, '', `?date=${date}`);
-  paint();
+  await loadEvents(from, to, syncState ?? statusLoading, (events) => {
+    if (mine !== loading) return; // 그 사이에 다른 날짜로 넘어갔다
+    shown = { from, to, ...events };
+    document.querySelector('#range').textContent = monthText(from);
+    history.replaceState(null, '', `?date=${date}`);
+    paint();
+  });
 }
 
 // 불러온 일정 중에서 고른 것만 그린다.
 function paint() {
   if (!shown) return; // 아직 불러오는 중이다
   const lessons = shown.lessons.filter((lesson) => isShown(lesson.groupId));
-  const googleEvents = isShown(GOOGLE) ? shown.googleEvents : [];
+  const allGoogle = shown.googleEvents ?? []; // null이면 아직 오는 중이다
+  const googleEvents = isShown(GOOGLE) ? allGoogle : [];
   const empty = document.querySelector('#empty');
-  empty.hidden = lessons.length > 0 || googleEvents.length > 0;
-  if (shown.lessons.length || shown.googleEvents.length) empty.replaceChildren('체크한 수업 중에는 보여 줄 일정이 없어요.');
+  empty.hidden = lessons.length > 0 || googleEvents.length > 0 || !shown.googleEvents;
+  if (shown.lessons.length || allGoogle.length) empty.replaceChildren('체크한 수업 중에는 보여 줄 일정이 없어요.');
   else if (teacher) empty.replaceChildren('이 달에는 등록한 수업이 없어요. 수업은 ', h('a', { href: '/groups' }, '수업 그룹'), '에서 등록해요.');
   else empty.replaceChildren('이 달에는 수업이 없어요.');
   drawMonth(shown.from, shown.to, lessons, googleEvents);
@@ -328,16 +330,20 @@ run(null, async () => {
   const me = await startPage('캘린더');
   teacher = me.role === 'teacher';
 
-  const [groups, status] = await Promise.all([
-    api('GET', '/groups'),
-    api('GET', '/calendar/status').catch(() => ({ configured: true, connected: false, status: 'disconnected' })),
-  ]);
-  myGroups = groups;
-  syncState = status;
-  renderSyncPanel();
-  renderLegend();
-
-  await draw();
+  // 세 가지를 한꺼번에 물어보고, 답이 오는 대로 그린다.
+  statusLoading = api('GET', '/calendar/status')
+    .catch(() => ({ configured: true, connected: false, status: 'disconnected' }))
+    .then((status) => {
+      syncState = status;
+      renderSyncPanel();
+      renderLegend();
+      return status;
+    });
+  const groupsLoading = api('GET', '/groups').then((groups) => {
+    myGroups = groups;
+    renderLegend();
+  });
+  await Promise.all([groupsLoading, draw(), statusLoading]);
   syncIfOld(syncState).then(async (changed) => {
     renderSyncPanel(); // 최근 동기화 시각
     if (changed) await draw();

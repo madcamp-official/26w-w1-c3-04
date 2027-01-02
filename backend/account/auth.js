@@ -20,19 +20,40 @@ function readCookie(req, name) {
   }
 }
 
+// 화면 하나가 요청을 여러 개 보내도 누구인지는 데이터베이스에 한 번만 묻는다. 30초 동안 기억한다.
+const KEEP = 30 * 1000;
+const known = new Map(); // 쿠키의 해시 -> { user: 찾는 중이거나 찾은 사람, id }
+
+function findUser(db, tokenHash) {
+  const saved = known.get(tokenHash);
+  if (saved) return saved.user;
+  const entry = { id: null };
+  const forget = () => { if (known.get(tokenHash) === entry) known.delete(tokenHash); };
+  entry.user = db.query(
+    `SELECT u.id, u.name, u.role, u.email, u.photo_url
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > now()`,
+    [tokenHash],
+  ).then(({ rows }) => {
+    if (rows[0]) entry.id = rows[0].id;
+    else forget();
+    return rows[0];
+  }).catch((error) => { forget(); throw error; });
+  known.set(tokenHash, entry);
+  setTimeout(forget, KEEP).unref();
+  return entry.user;
+}
+
+// 이름이나 사진을 바꾸거나 탈퇴하면 부른다. 다음 요청 때 데이터베이스에서 새로 찾는다.
+export function forgetUser(userId) {
+  for (const [tokenHash, { id }] of known) if (id === null || id === userId) known.delete(tokenHash);
+}
+
 // 모든 요청에서 쿠키를 보고 req.user를 채운다. 로그인하지 않았으면 비어 있다.
 export function loadUser(db) {
   return async (req, res, next) => {
     const token = readCookie(req, 'session');
-    if (token) {
-      const { rows } = await db.query(
-        `SELECT u.id, u.name, u.role, u.email, u.photo_url
-         FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.token_hash = $1 AND s.expires_at > now()`,
-        [hash(token)],
-      );
-      req.user = rows[0];
-    }
+    if (token) req.user = await findUser(db, hash(token));
     next();
   };
 }
@@ -127,7 +148,10 @@ export function authRoutes({ db, google, baseUrl }) {
 
   router.post('/api/logout', async (req, res) => {
     const token = readCookie(req, 'session');
-    if (token) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hash(token)]);
+    if (token) {
+      await db.query('DELETE FROM sessions WHERE token_hash = $1', [hash(token)]);
+      known.delete(hash(token));
+    }
     res.clearCookie('session', cookie);
     res.json({ ok: true });
   });

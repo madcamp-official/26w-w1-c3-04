@@ -108,7 +108,7 @@ async function listGroups(db, user) {
   if (user.role !== 'teacher') return groups;
 
   const ids = groups.map((group) => group.id);
-  const { rows: students } = await db.query(
+  const [{ rows: students }, { rows: codes }] = await Promise.all([db.query(
     `SELECT m.group_id, u.id, u.name, u.school, EXISTS (
          SELECT 1 FROM parent_children pc
          JOIN group_members pm ON pm.user_id = pc.parent_id AND pm.group_id = m.group_id AND pm.revoked_at IS NULL
@@ -117,12 +117,11 @@ async function listGroups(db, user) {
      WHERE m.group_id = ANY($1) AND u.role = 'student' AND m.revoked_at IS NULL
      ORDER BY m.joined_at, u.id`,
     [ids],
-  );
-  const { rows: codes } = await db.query(
+  ), db.query(
     `SELECT group_id, student_id, code, expires_at <= now() AS expired
      FROM invite_codes WHERE group_id = ANY($1) AND revoked_at IS NULL`,
     [ids],
-  );
+  )]);
   const codeOf = (groupId, studentId) => {
     const found = codes.find((c) => c.group_id === groupId && c.student_id === studentId);
     return found ? { code: found.code, expired: found.expired } : null;
