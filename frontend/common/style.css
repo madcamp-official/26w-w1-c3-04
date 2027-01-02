@@ -376,16 +376,6 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .sync-options { gap: 12px 20px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
 .sync-check { min-height: 36px; gap: 8px; }
 .sync-check input { width: 18px; height: 18px; }
-.sync-select { gap: 8px; }
-.sync-select select {
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--ink);
-  font: 400 14px 'Noto Sans KR', sans-serif;
-}
 
 .legend { font-size: 14px; margin-right: 8px; }
 .calendar-filter { gap: 8px 20px; }

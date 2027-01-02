@@ -16,6 +16,7 @@ CREATE TABLE users (
   high_school     varchar(40),
   school          varchar(40),                     -- 학생의 학교 (선택)
   photo_url       text,
+  google_calendar_id text,                         -- TutorLog가 이 사람의 Google에 만든 캘린더. 연결을 끊어도 남겨 두고 다시 쓴다
   notify_schedule boolean NOT NULL DEFAULT true,   -- 프로필의 알림 설정
   notify_homework boolean NOT NULL DEFAULT true,
   notify_feedback boolean NOT NULL DEFAULT true,
@@ -275,8 +276,8 @@ CREATE INDEX notifications_by_user ON notifications(user_id, created_at DESC);
 -- 사용자별 캘린더 연결
 CREATE TABLE google_calendars (
   user_id           bigint PRIMARY KEY REFERENCES users(id),
-  calendar_id       text NOT NULL,                 -- 수업을 저장할 캘린더
-  calendar_selected boolean NOT NULL DEFAULT false, -- 동기화 전 대상 캘린더 선택 완료 여부
+  calendar_id       text NOT NULL,                 -- 수업을 저장할 캘린더 (users.google_calendar_id와 같아야 한다)
+  calendar_selected boolean NOT NULL DEFAULT false, -- 예전에 캘린더를 고르던 때의 칸. 지금은 늘 true
   refresh_token_enc text NOT NULL,                 -- 반드시 암호화해서 저장
   status            text NOT NULL DEFAULT 'connected' CHECK (status IN ('connected','reconnect_needed')),
   push_enabled      boolean NOT NULL DEFAULT true, -- 수업을 Google에 자동 저장

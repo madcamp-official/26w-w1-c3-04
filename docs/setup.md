@@ -31,6 +31,7 @@ http://localhost:3000/auth/google/callback
 ```
 
 6. **API 및 서비스 → 라이브러리**에서 **Google Calendar API**를 검색해 **사용(Enable)**을 누릅니다.
+7. **Google 인증 플랫폼 → 데이터 액세스 → 범위 추가 또는 삭제**에서 `https://www.googleapis.com/auth/calendar.app.created`와 `https://www.googleapis.com/auth/calendar.freebusy`를 넣고 저장합니다. 둘 다 민감하지 않은 범위라 심사가 필요 없습니다.
 7. 만들어진 클라이언트 ID와 보안 비밀(Client secret)을 `.env`의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`에 넣습니다. (선택: `TOKEN_ENCRYPTION_KEY`에 64자리 랜덤 hex 문자열을 넣으면 전용 암호화 키를 사용하며, 비워 두면 `GOOGLE_CLIENT_SECRET` 기반으로 자동 동작합니다.)
 
 > 게시 상태가 테스트(Testing)인 동안에는 캘린더 연결이 7일마다 만료됩니다. 화면에 "재연결 필요"가 나오면 다시 연결하면 됩니다.
