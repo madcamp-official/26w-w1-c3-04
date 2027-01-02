@@ -8,6 +8,11 @@ export function createDb(url = process.env.DATABASE_URL) {
   const pool = new pg.Pool({
     connectionString: url,
     max: 5,
+    // 연결을 새로 여는 데는 시간이 걸린다. 3개는 계속 열어 두고, 나머지는 1분 동안 안 쓰면 닫는다.
+    // 더 늘리지 않는 이유: Supabase 무료의 연결은 15개쯤이고, 배포 서버와 팀원 컴퓨터가 나눠 쓴다.
+    min: 3,
+    idleTimeoutMillis: 60 * 1000,
+    keepAlive: true,
     // Supabase와 주고받는 내용을 암호화한다. 인증서가 진짜인지까지는 확인하지 않는다.
     ssl: isLocal ? false : { rejectUnauthorized: false },
   });

@@ -38,15 +38,14 @@ export function feedbackRoutes({ db }) {
 
   // feedbacks: 보낸(받은) 피드백. children: 학생마다 답을 기다리는 요청이 있는지, 마지막 수업 뒤에 피드백을 썼는지
   router.get('/', requireRole('teacher', 'parent'), async (req, res) => {
-    const { rows: feedbacks } = await db.query(
+    const [{ rows: feedbacks }, { rows: children }] = await Promise.all([db.query(
       `SELECT f.id, f.title, f.body, ${dateSql('f.created_at')} AS date, f.edited_at IS NOT NULL AS edited,
               g.id AS "groupId", g.name AS group, g.color, u.id AS "studentId", u.name AS student
        FROM feedbacks f JOIN class_groups g ON g.id = f.group_id JOIN users u ON u.id = f.student_id
        WHERE ${CAN_SEE} AND ${canSeeStudent('u.id')} AND f.deleted_at IS NULL
        ORDER BY f.created_at DESC, f.id DESC LIMIT 100`,
       [req.user.id],
-    );
-    const { rows: children } = await db.query(
+    ), db.query(
       `SELECT g.id AS "groupId", g.name AS group, u.id AS "studentId", u.name AS student,
               ${dateSql('last.starts_at')} AS "lessonDate",
               EXISTS (SELECT 1 FROM feedbacks f WHERE f.group_id = g.id AND f.student_id = u.id
@@ -60,7 +59,7 @@ export function feedbackRoutes({ db }) {
          WHERE l.group_id = g.id AND l.status <> 'canceled' AND l.ends_at <= now() ORDER BY l.starts_at DESC LIMIT 1) last ON true
        WHERE ${CAN_SEE} ORDER BY g.id, u.id`,
       [req.user.id],
-    );
+    )]);
     res.json({ feedbacks, children });
   });
 
