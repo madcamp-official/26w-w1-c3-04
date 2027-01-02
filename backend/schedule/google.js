@@ -2,7 +2,19 @@
 import { OAuth2Client } from 'google-auth-library';
 
 const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
-const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar'];
+const FULL_CALENDAR = 'https://www.googleapis.com/auth/calendar'; // 예전에 연결한 사람이 허용한 넓은 권한
+// 꼭 필요한 권한만 요청한다. Google Cloud의 "데이터 액세스"에 등록한 범위와 똑같아야 심사를 통과한다.
+const CALENDAR_SCOPES = [
+  `${FULL_CALENDAR}.events`, // 수업을 일정으로 저장하고, 바뀐 일정을 가져온다
+  `${FULL_CALENDAR}.calendarlist.readonly`, // 동기화할 캘린더를 고르도록 목록을 보여 준다
+  `${FULL_CALENDAR}.freebusy`, // 일정을 조율할 때 바쁜 시간을 확인한다
+];
+
+// Google 동의 화면에서는 권한을 하나씩 끌 수 있다. 필요한 것을 모두 허용했는지 확인한다.
+export function hasCalendarScopes(scope) {
+  const allowed = scope.split(' ');
+  return allowed.includes(FULL_CALENDAR) || CALENDAR_SCOPES.every((one) => allowed.includes(one));
+}
 
 export class GoogleApiError extends Error {
   constructor(status, message, { reconnect = false, code = null } = {}) {
@@ -55,6 +67,7 @@ export function createGoogle({ clientId, clientSecret, baseUrl }) {
       return {
         refreshToken: tokens.refresh_token ?? null,
         accessToken: tokens.access_token ?? null,
+        allowed: !tokens.scope || hasCalendarScopes(tokens.scope),
       };
     },
 

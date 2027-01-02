@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createApp } from '../backend/app.js';
 import { calendarsToRead, formatGoogleEventForUi, lessonToGoogleEvent, parseGoogleEventPeriod, subtractInterval } from '../backend/schedule/calendar.js';
+import { hasCalendarScopes } from '../backend/schedule/google.js';
 import { createCipher } from '../backend/common/crypto.js';
 import { createDb } from '../backend/common/db.js';
 import { updateDb } from '../database/update.js';
@@ -210,6 +211,13 @@ test('토큰 암호화와 Google 캘린더 변환 도우미가 올바르게 동�
   assert.equal(busy.length, 2);
   assert.deepEqual(calendarsToRead({ calendarId: 'tutor-cal' }), ['tutor-cal']);
   assert.deepEqual(calendarsToRead({ calendarId: 'primary' }), ['primary']);
+});
+
+test('캘린더 권한을 모두 허용했는지 확인한다', () => {
+  const scope = (...names) => names.map((name) => `https://www.googleapis.com/auth/${name}`).join(' ');
+  assert.equal(hasCalendarScopes(scope('calendar.events', 'calendar.calendarlist.readonly', 'calendar.freebusy')), true);
+  assert.equal(hasCalendarScopes(scope('calendar.events', 'calendar.freebusy')), false);
+  assert.equal(hasCalendarScopes(scope('calendar')), true); // 예전에 연결한 사람
 });
 
 test('가입과 로그인', { skip }, async () => {

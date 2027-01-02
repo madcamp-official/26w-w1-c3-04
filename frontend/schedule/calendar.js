@@ -356,5 +356,6 @@ run(null, async () => {
   else if (synced === 'connected_only') showNotice('Google 캘린더를 연결했어요. "지금 동기화"를 눌러 일정을 맞춰 주세요.', true);
   else if (calendarError === 'not_ready') showNotice('서버에 Google 캘린더 설정(.env)이 아직 준비되지 않았어요.');
   else if (calendarError === 'no_token') showNotice('Google에서 갱신 토큰을 받지 못했어요. Google 계정 권한을 해제한 뒤 다시 연결해 주세요.');
+  else if (calendarError === 'scope') showNotice('Google 화면에서 캘린더 권한을 모두 체크해야 연결할 수 있어요. 다시 연결해 주세요.');
   else if (calendarError) showNotice('Google 캘린더 연결을 완료하지 못했어요. 리디렉션 URI와 Calendar API 사용 설정을 확인해 주세요.');
 });
