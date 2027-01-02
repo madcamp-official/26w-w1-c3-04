@@ -1,11 +1,6 @@
 // 그룹 만들기와 편집 화면이 함께 쓰는 입력 칸.
 import { DAYS, h, SCHOOL_LEVELS } from '../common/common.js';
-
-// 팔레트. 서버(backend/group/groups.js)와 같아야 한다.
-const COLORS = {
-  '#2563EB': '파랑', '#047857': '초록', '#7C3AED': '보라', '#C2410C': '주황', '#DC2626': '빨강', '#DB2777': '분홍',
-  '#0D9488': '청록', '#CA8A04': '노랑', '#65A30D': '연두', '#1E3A8A': '남색', '#A21CAF': '자주', '#78350F': '갈색',
-};
+import { colorPicker } from './color-picker.js';
 
 const field = (label, props) => h('label', { class: 'field' }, label, h('input', props));
 
@@ -22,23 +17,7 @@ function timeRow(time) {
   return row;
 }
 
-// 색 고르기. 캘린더에서는 색으로만 수업을 구분하므로, 다른 그룹과 같은 색이면 알려 준다.
-function palette(group, groups) {
-  const ownerOf = (color) => groups.find((other) => other.id !== group?.id && other.color === color);
-  const first = group?.color ?? Object.keys(COLORS).find((color) => !ownerOf(color)) ?? Object.keys(COLORS)[0];
-  const picked = h('p', { class: 'sub', role: 'status' });
-  const tell = (color) => {
-    const owner = ownerOf(color);
-    picked.textContent = `${COLORS[color]}${owner ? ` · ${owner.name} 그룹도 이 색을 써요. 캘린더에서 구분하기 어려워요.` : ''}`;
-  };
-  tell(first);
-  return h('fieldset', {}, h('legend', {}, '캘린더에 표시할 색'), h('div', { class: 'colors' }, Object.entries(COLORS).map(([color, name]) =>
-    h('label', { title: name },
-      h('input', { type: 'radio', name: 'color', value: color, 'aria-label': name, checked: color === first, onchange: () => tell(color) }),
-      h('span', { color })))), picked);
-}
-
-// groups는 내 모든 그룹. 이미 쓰고 있는 색을 알려 줄 때 쓴다.
+// groups는 내 모든 그룹. 비슷한 색을 알려 줄 때 쓴다.
 export function groupFields(group, groups) {
   const times = h('div', { class: 'form' }, (group?.times ?? [{ weekday: 1, start: '17:00', end: '18:30' }]).map(timeRow));
   const online = group?.place?.type === 'online';
@@ -50,7 +29,7 @@ export function groupFields(group, groups) {
     field('과목', { name: 'subject', value: group?.subject ?? '', placeholder: '수학', maxlength: 20, required: true }),
     h('fieldset', {}, h('legend', {}, '학교급'), h('div', { class: 'tabs' }, Object.entries(SCHOOL_LEVELS).map(([level, name]) =>
       h('label', {}, h('input', { type: 'radio', name: 'schoolLevel', value: level, required: true, checked: group?.schoolLevel === level }), h('span', {}, name))))),
-    palette(group, groups),
+    colorPicker(group, groups),
     h('fieldset', {}, h('legend', {}, '수업 시간'), times,
       h('button', {
         type: 'button', class: 'button light',

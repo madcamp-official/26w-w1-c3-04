@@ -1,10 +1,11 @@
 // 캘린더. 교사는 한 주를 시간표로, 학생과 학부모는 한 달을 달력으로 본다.
-// 수업은 그룹 색으로만 표시하고, 이름과 시간은 마우스를 올리거나 수업을 눌러서 본다.
+// 수업 블록은 그룹 색으로 칠하고, 보고 싶은 수업만 골라 볼 수 있다.
 // Google 캘린더를 연결하면 수업 일정이 양방향 동기화되고 개인 Google 일정도 함께 표시된다.
 import { api, ask, DAYS, dot, h, run, startPage } from '../common/common.js';
 import {
   addDays, dateText, dayNumber, firstDay, isDate, lastDay, monday, monthText, nextMonth, toMinutes, toTime, today, weekday,
 } from '../common/dates.js';
+import { textOn } from '../common/colors.js';
 import { timeRange } from './schedule.js';
 import { syncIfOld } from './sync.js';
 
@@ -90,34 +91,27 @@ const note = (lesson) => {
   return lesson.pending ? '변경 요청 중' : null;
 };
 
-// 수업 블록. 색만 보여 주고, 누르면 수업 상세로 간다.
+// 수업 블록. 누르면 수업 상세로 간다.
 function lessonBlock(lesson) {
   const state = lesson.status === 'canceled' ? 'canceled' : lesson.recheck ? 'recheck' : lesson.pending ? 'pending' : !teacher && lesson.ended ? 'past' : '';
   const text = [lesson.name, `${dateText(lesson.date)} ${timeRange(lesson)}`, lesson.place?.name ?? '장소 미정', note(lesson)].filter(Boolean);
-  const link = h('a', { class: `lesson ${state}`, href: `/lesson?id=${lesson.id}`, title: text.join('\n'), 'aria-label': text.join(', ') });
+  const link = h('a', { class: `lesson ${state}`, href: `/lesson?id=${lesson.id}`, title: text.join('\n'), 'aria-label': text.join(', ') },
+    h('strong', {}, lesson.name),
+    note(lesson) ? h('span', { class: 'state' }, note(lesson)) : null,
+    teacher || !note(lesson) ? h('span', {}, timeRange(lesson)) : null,
+    teacher && !note(lesson) ? h('span', {}, lesson.place?.name ?? '장소 미정') : null);
   link.style.setProperty('--color', lesson.color);
+  link.style.setProperty('--text', textOn(lesson.color));
   return link;
 }
 
 // 개인 Google 캘린더 일정 블록. 클릭하면 Google 캘린더에서 열 수 있다.
 function googleBlock(event) {
-  const time = event.allDay ? '종일' : `${event.start} – ${event.end}`;
+  const time = event.allDay ? '종일 일정' : `${event.start} – ${event.end}`;
   const text = [`Google 일정: ${event.title}`, `${dateText(event.date)} ${time}`, event.location].filter(Boolean);
   const link = event.htmlLink && { href: event.htmlLink, target: '_blank', rel: 'noopener noreferrer' };
-  return h(link ? 'a' : 'div', { class: 'lesson google-event', title: text.join('\n'), 'aria-label': text.join(', '), role: link ? null : 'img', ...link });
-}
-
-// 색 말고 모양으로 구분하는 상태. 지금 보이는 것만 달력 아래에 설명한다.
-function renderStates(lessons) {
-  const canceled = (lesson) => lesson.status === 'canceled';
-  const states = [
-    ['pending', '변경 요청 중', (lesson) => !canceled(lesson) && !lesson.recheck && lesson.pending],
-    ['recheck', '재확인 필요', (lesson) => !canceled(lesson) && lesson.recheck],
-    ['canceled', '휴강', canceled],
-    ['past', '지난 수업', (lesson) => !teacher && !canceled(lesson) && !lesson.recheck && !lesson.pending && lesson.ended],
-  ].filter(([, , matches]) => lessons.some(matches));
-  document.querySelector('#states').replaceChildren(...states.map(([name, label]) => h('span', { class: 'row legend' },
-    h('span', { class: `lesson sample ${name}` }), label)));
+  return h(link ? 'a' : 'div', { class: 'lesson google-event', title: text.join('\n'), 'aria-label': text.join(', '), role: link ? null : 'group', ...link },
+    h('strong', {}, `G · ${event.title}`), h('span', {}, time), teacher && event.location ? h('span', {}, event.location) : null);
 }
 
 const dayLabel = (day) => h('span', { class: day === today() ? 'day today' : 'day', 'aria-current': day === today() ? 'date' : null }, dayNumber(day));
@@ -180,12 +174,13 @@ function drawWeek(from, lessons, googleEvents) {
 }
 
 function drawMonth(from, to, lessons, googleEvents) {
-  const cells = Array.from({ length: weekday(from) - 1 }, () => h('div', { class: 'month-day' }));
+  const cells = Array.from({ length: weekday(from) - 1 }, () => h('div', { class: 'month-day blank' }));
   for (let day = from; day <= to; day = addDays(day, 1)) {
     const mine = lessons.filter((lesson) => lesson.date === day).map(lessonBlock);
     const mineGoogle = googleEvents.filter((event) => event.date === day).map(googleBlock);
     const blocks = [...mine, ...mineGoogle];
-    cells.push(h('div', { class: 'month-day' }, dayLabel(day), blocks));
+    cells.push(h('div', { class: `month-day ${blocks.length ? '' : 'blank'}` },
+      h('div', { class: 'row' }, dayLabel(day), h('span', { class: 'sub only-small' }, `${DAYS[weekday(day) - 1]}요일`)), blocks));
   }
   box.className = 'month';
   box.replaceChildren(...DAYS.map((name) => h('div', { class: 'month-head sub' }, name)), ...cells);
@@ -421,7 +416,6 @@ function paint() {
   if (shown.lessons.length || shown.googleEvents.length) empty.replaceChildren('체크한 수업 중에는 보여 줄 일정이 없어요.');
   else if (teacher) empty.replaceChildren('이번 주에는 등록한 수업이 없어요. 수업은 ', h('a', { href: '/groups' }, '수업 그룹'), '에서 등록해요.');
   else empty.replaceChildren('이 달에는 수업이 없어요.');
-  renderStates(lessons);
   if (teacher) drawWeek(shown.from, lessons, googleEvents);
   else drawMonth(shown.from, shown.to, lessons, googleEvents);
 }
