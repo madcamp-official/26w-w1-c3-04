@@ -1,4 +1,4 @@
-import { api, avatar, copyButton, dot, h, run, startPage, timeText } from '../common/common.js';
+import { api, avatar, copyButton, dot, h, run, SCHOOL_LEVELS, startPage, timeText } from '../common/common.js';
 
 const codeRow = (label, code) => h('div', { class: 'row code-row' },
   h('span', { class: 'sub', title: label }, label),
@@ -11,7 +11,8 @@ run(null, async () => {
 
   document.querySelector('#edit').hidden = groups.length === 0;
   document.querySelector('#groups').replaceChildren(...groups.map((group) => h('section', { class: 'card' },
-    h('div', { class: 'row' }, dot(group.color), h('h2', { class: 'grow' }, group.name), group.students.map((s) => avatar(s.name))),
+    h('div', { class: 'row' }, dot(group.color), h('h2', {}, group.name),
+      h('div', { class: 'grow' }, group.schoolLevel ? h('span', { class: 'badge' }, SCHOOL_LEVELS[group.schoolLevel]) : null), group.students.map((s) => avatar(s.name))),
     h('div', {}, h('p', {}, timeText(group.times)), h('p', { class: 'sub' }, group.place?.name ?? '장소 미정')),
     h('hr'),
     h('h3', {}, '초대 코드'),

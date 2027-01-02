@@ -1,5 +1,5 @@
 // 그룹 만들기와 편집 화면이 함께 쓰는 입력 칸.
-import { DAYS, h } from '../common/common.js';
+import { DAYS, h, SCHOOL_LEVELS } from '../common/common.js';
 
 const COLORS = { '#2563EB': '파랑', '#047857': '초록', '#7C3AED': '보라', '#C2410C': '주황' };
 
@@ -27,6 +27,8 @@ export function groupFields(group) {
   return [
     field('그룹 이름', { name: 'name', value: group?.name ?? '', placeholder: '고2 수학', maxlength: 40, required: true }),
     field('과목', { name: 'subject', value: group?.subject ?? '', placeholder: '수학', maxlength: 20, required: true }),
+    h('fieldset', {}, h('legend', {}, '학교급'), h('div', { class: 'tabs' }, Object.entries(SCHOOL_LEVELS).map(([level, name]) =>
+      h('label', {}, h('input', { type: 'radio', name: 'schoolLevel', value: level, required: true, checked: group?.schoolLevel === level }), h('span', {}, name))))),
     h('fieldset', {}, h('legend', {}, '색'), h('div', { class: 'colors' }, Object.entries(COLORS).map(([color, name], i) =>
       h('label', {},
         h('input', { type: 'radio', name: 'color', value: color, 'aria-label': name, checked: group ? group.color === color : i === 0 }),
@@ -62,6 +64,7 @@ export function readGroupForm(form) {
     name: data.name,
     subject: data.subject,
     color: data.color,
+    schoolLevel: data.schoolLevel,
     times: readTimes(form),
     place: name ? { type: data.placeType, name, onlineUrl: online ? data.onlineUrl : null } : null,
   };

@@ -1,6 +1,7 @@
 // 로그인한 뒤의 모든 화면이 함께 쓰는 기능.
 
 export const ROLE_NAMES = { teacher: '교사', student: '학생', parent: '학부모' };
+export const SCHOOL_LEVELS = { elementary: '초등학생 이하', middle: '중학생', high: '고등학생' };
 export const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
 
 // 서버에 요청을 보내고 답을 받는다. 예: await api('POST', '/groups', { ... })

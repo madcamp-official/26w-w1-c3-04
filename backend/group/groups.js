@@ -6,18 +6,21 @@ import { UserError } from '../common/errors.js';
 import { readPlace, text, TIME } from '../common/input.js';
 
 const COLORS = ['#2563EB', '#047857', '#7C3AED', '#C2410C'];
+const SCHOOL_LEVELS = ['elementary', 'middle', 'high']; // 초등학생 이하, 중학생, 고등학생
 
 // 화면에서 보낸 값이 올바른지 확인하고, 필요한 값만 골라 돌려준다.
 function readGroup(body) {
-  const { color, times } = body ?? {};
+  const { color, schoolLevel, times } = body ?? {};
 
   const group = {
     name: text(body?.name, '그룹 이름', 40),
     subject: text(body?.subject, '과목', 20),
     color,
+    schoolLevel,
     times: [],
     place: readPlace(body?.place, '기본 장소'),
   };
+  if (!SCHOOL_LEVELS.includes(schoolLevel)) throw new UserError(400, '학교급을 골라 주세요.');
   if (!COLORS.includes(color)) throw new UserError(400, '색을 골라 주세요.');
 
   if (!Array.isArray(times) || times.length === 0) throw new UserError(400, '수업 시간을 하나 이상 넣어 주세요.');
@@ -87,7 +90,7 @@ async function findStudent(tx, groupId, studentId) {
 // 내가 볼 수 있는 그룹 목록. 학생 명단과 초대 코드는 교사에게만 준다.
 async function listGroups(db, user) {
   const { rows: groups } = await db.query(
-    `SELECT g.id, g.name, g.subject, g.color, t.name AS teacher,
+    `SELECT g.id, g.name, g.subject, g.color, g.school_level AS "schoolLevel", t.name AS teacher,
        (SELECT coalesce(json_agg(json_build_object(
                  'weekday', weekday, 'start', to_char(start_time, 'HH24:MI'), 'end', to_char(end_time, 'HH24:MI'))
                ORDER BY weekday, start_time), '[]')
@@ -143,8 +146,8 @@ export function groupRoutes({ db }) {
     const input = readGroup(req.body);
     const result = await db.transaction(async (tx) => {
       const { rows } = await tx.query(
-        'INSERT INTO class_groups (teacher_id, name, subject, color) VALUES ($1, $2, $3, $4) RETURNING id, subject',
-        [req.user.id, input.name, input.subject, input.color],
+        'INSERT INTO class_groups (teacher_id, name, subject, color, school_level) VALUES ($1, $2, $3, $4, $5) RETURNING id, subject',
+        [req.user.id, input.name, input.subject, input.color, input.schoolLevel],
       );
       await saveTimes(tx, rows[0].id, input.times);
       await savePlace(tx, rows[0].id, input.place);
@@ -157,8 +160,8 @@ export function groupRoutes({ db }) {
     const input = readGroup(req.body);
     await db.transaction(async (tx) => {
       const group = await findMyGroup(tx, req);
-      await tx.query('UPDATE class_groups SET name = $2, subject = $3, color = $4 WHERE id = $1', [
-        group.id, input.name, input.subject, input.color,
+      await tx.query('UPDATE class_groups SET name = $2, subject = $3, color = $4, school_level = $5 WHERE id = $1', [
+        group.id, input.name, input.subject, input.color, input.schoolLevel,
       ]);
       await saveTimes(tx, group.id, input.times);
       await savePlace(tx, group.id, input.place);

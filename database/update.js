@@ -39,6 +39,15 @@ const UPDATES = [
     );
     ALTER TABLE change_answers ENABLE ROW LEVEL SECURITY;`,
   '선생님의 일정 제안에 답할 자리를 만들었어요.'],
+  // 예전 그룹은 비워 두고, 교사가 그룹을 편집할 때 고른다.
+  [hasColumn('class_groups', 'school_level'), `
+    ALTER TABLE class_groups ADD COLUMN IF NOT EXISTS school_level text
+      CHECK (school_level IN ('elementary','middle','high'));`,
+  '수업 그룹의 학교급을 저장할 칸을 만들었어요.'],
+  [hasColumn('users', 'high_school'), `
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_school varchar(40);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS high_school varchar(40);`,
+  '교사의 출신 학교를 저장할 칸을 만들었어요.'],
 ];
 
 export async function updateDb(db) {
