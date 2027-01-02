@@ -3,8 +3,11 @@ import { groupFields, readGroupForm } from './group-form.js';
 
 const form = document.querySelector('form');
 const submit = document.querySelector('#submit');
-form.append(...groupFields());
-run(null, () => startPage('수업 그룹', { only: ['teacher'] }));
+run(null, async () => {
+  await startPage('수업 그룹', { only: ['teacher'] });
+  form.append(...groupFields(null, await api('GET', '/groups')));
+  submit.disabled = false;
+});
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();

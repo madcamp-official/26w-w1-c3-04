@@ -5,7 +5,7 @@ import { renewCode, revokeCode } from './codes.js';
 import { UserError } from '../common/errors.js';
 import { readPlace, text, TIME } from '../common/input.js';
 
-const COLORS = ['#2563EB', '#047857', '#7C3AED', '#C2410C'];
+const COLOR = /^#[0-9A-F]{6}$/i; // #2563EB
 const SCHOOL_LEVELS = ['elementary', 'middle', 'high']; // 초등학생 이하, 중학생, 고등학생
 
 // 화면에서 보낸 값이 올바른지 확인하고, 필요한 값만 골라 돌려준다.
@@ -15,13 +15,13 @@ function readGroup(body) {
   const group = {
     name: text(body?.name, '그룹 이름', 40),
     subject: text(body?.subject, '과목', 20),
-    color,
+    color: String(color).toUpperCase(),
     schoolLevel,
     times: [],
     place: readPlace(body?.place, '기본 장소'),
   };
   if (!SCHOOL_LEVELS.includes(schoolLevel)) throw new UserError(400, '학교급을 골라 주세요.');
-  if (!COLORS.includes(color)) throw new UserError(400, '색을 골라 주세요.');
+  if (typeof color !== 'string' || !COLOR.test(color)) throw new UserError(400, '색을 골라 주세요.');
 
   if (!Array.isArray(times) || times.length === 0) throw new UserError(400, '수업 시간을 하나 이상 넣어 주세요.');
   if (times.length > 14) throw new UserError(400, '수업 시간은 14개까지 넣을 수 있어요.');

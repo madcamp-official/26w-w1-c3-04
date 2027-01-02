@@ -15,7 +15,7 @@
 | PUT | /api/profile/photo | 사진 바꾸기 (JPG, PNG, 5MB까지) | 본문은 파일 | `{ photoUrl }` | 로그인 |
 | DELETE | /api/profile/photo | 기본 이미지로 바꾸기 | 없음 | `{ ok }` | 로그인 |
 | GET | /api/groups | 내 수업 그룹 목록. 교사에게는 학생 명단과 초대 코드도 줌 | 없음 | 그룹 목록 | 로그인 |
-| POST | /api/groups | 그룹 만들기 | `{ name, subject, schoolLevel, color, times, place }`. schoolLevel은 `elementary`, `middle`, `high`. color는 팔레트 12색 중 하나 | `{ id, studentCode }` | 교사 |
+| POST | /api/groups | 그룹 만들기 | `{ name, subject, schoolLevel, color, times, place }`. schoolLevel은 `elementary`, `middle`, `high`. color는 `#2563EB` 모양의 색 코드 | `{ id, studentCode }` | 교사 |
 | PUT | /api/groups/:id | 그룹 고치기 | 만들기와 같음 | `{ ok }` | 만든 교사 |
 | POST | /api/groups/:id/archive | 그룹 보관 | 없음 | `{ ok }` | 만든 교사 |
 | POST | /api/groups/:id/codes | 새 초대 코드 | `{}` 또는 `{ studentId }`(학부모 코드) | `{ code }` | 만든 교사 |

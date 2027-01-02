@@ -1,7 +1,6 @@
 // 그룹 만들기와 편집 화면이 함께 쓰는 입력 칸.
 import { DAYS, h, SCHOOL_LEVELS } from '../common/common.js';
-
-const COLORS = { '#2563EB': '파랑', '#047857': '초록', '#7C3AED': '보라', '#C2410C': '주황' };
+import { colorPicker } from './color-picker.js';
 
 const field = (label, props) => h('label', { class: 'field' }, label, h('input', props));
 
@@ -18,7 +17,8 @@ function timeRow(time) {
   return row;
 }
 
-export function groupFields(group) {
+// groups는 내 모든 그룹. 비슷한 색을 알려 줄 때 쓴다.
+export function groupFields(group, groups) {
   const times = h('div', { class: 'form' }, (group?.times ?? [{ weekday: 1, start: '17:00', end: '18:30' }]).map(timeRow));
   const online = group?.place?.type === 'online';
   const link = field('수업 링크 (선택)', { name: 'onlineUrl', type: 'url', placeholder: 'https://', value: group?.place?.onlineUrl ?? '' });
@@ -29,10 +29,7 @@ export function groupFields(group) {
     field('과목', { name: 'subject', value: group?.subject ?? '', placeholder: '수학', maxlength: 20, required: true }),
     h('fieldset', {}, h('legend', {}, '학교급'), h('div', { class: 'tabs' }, Object.entries(SCHOOL_LEVELS).map(([level, name]) =>
       h('label', {}, h('input', { type: 'radio', name: 'schoolLevel', value: level, required: true, checked: group?.schoolLevel === level }), h('span', {}, name))))),
-    h('fieldset', {}, h('legend', {}, '색'), h('div', { class: 'colors' }, Object.entries(COLORS).map(([color, name], i) =>
-      h('label', {},
-        h('input', { type: 'radio', name: 'color', value: color, 'aria-label': name, checked: group ? group.color === color : i === 0 }),
-        h('span', { color }))))),
+    colorPicker(group, groups),
     h('fieldset', {}, h('legend', {}, '수업 시간'), times,
       h('button', {
         type: 'button', class: 'button light',

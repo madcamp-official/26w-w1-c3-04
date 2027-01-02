@@ -1,9 +1,11 @@
 // 캘린더. 교사는 한 주를 시간표로, 학생과 학부모는 한 달을 달력으로 본다.
+// 수업 블록은 그룹 색으로 칠하고, 보고 싶은 수업만 골라 볼 수 있다.
 // Google 캘린더를 연결하면 수업 일정이 양방향 동기화되고 개인 Google 일정도 함께 표시된다.
 import { api, ask, DAYS, dot, h, run, startPage } from '../common/common.js';
 import {
   addDays, dateText, dayNumber, firstDay, isDate, lastDay, monday, monthText, nextMonth, toMinutes, toTime, today, weekday,
 } from '../common/dates.js';
+import { textOn } from '../common/colors.js';
 import { timeRange } from './schedule.js';
 import { syncIfOld } from './sync.js';
 
@@ -18,13 +20,53 @@ let teacher;
 let loading = 0;
 let syncState = null;
 let myGroups = [];
+let shown = null; // 지금 기간(from, to)에 있는 모든 일정
+
+// 전체 보기(all)인지 선택 보기(pick)인지와, 체크를 푼 그룹. 이 브라우저에 기억해 둔다.
+const GOOGLE = 'google';
+const GOOGLE_COLOR = '#0284c7';
+const VIEW_KEY = 'tutorlog-calendar-view';
+const view = loadView();
+
+function loadView() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY));
+    return { mode: saved?.mode === 'pick' ? 'pick' : 'all', hidden: new Set(Array.isArray(saved?.hidden) ? saved.hidden : []) };
+  } catch {
+    return { mode: 'all', hidden: new Set() };
+  }
+}
+
+function saveView() {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ mode: view.mode, hidden: [...view.hidden] }));
+  } catch { /* 저장하지 못해도 지금 화면에서는 쓸 수 있다 */ }
+  renderLegend();
+  paint();
+}
+
+const isShown = (id) => view.mode === 'all' || !view.hidden.has(id);
 
 function renderLegend() {
-  const legendItems = myGroups.map((group) => h('span', { class: 'row legend' }, dot(group.color), group.name));
+  const items = myGroups.map((group) => [group.id, group.color, group.name]);
   if (syncState?.connected && syncState?.calendarSelected && syncState?.pullEnabled) {
-    legendItems.push(h('span', { class: 'row legend' }, dot('#0284c7'), 'Google 일정'));
+    items.push([GOOGLE, GOOGLE_COLOR, 'Google 일정']);
   }
-  document.querySelector('#legend').replaceChildren(...legendItems);
+  document.querySelector('#filter').hidden = items.length === 0;
+  document.querySelector(`#filter [value="${view.mode}"]`).checked = true;
+  document.querySelector('#legend').replaceChildren(...items.map(([id, color, name]) => (view.mode === 'all'
+    ? h('span', { class: 'row legend' }, dot(color), name)
+    : h('label', { class: 'row legend check' },
+      h('input', {
+        type: 'checkbox', checked: !view.hidden.has(id), style: `accent-color: ${color}`,
+        onchange(event) {
+          if (event.target.checked) view.hidden.delete(id);
+          else view.hidden.add(id);
+          saveView();
+          document.querySelector(`#legend [data-id="${id}"]`).focus(); // 다시 그려도 키보드 위치를 지킨다
+        },
+        'data-id': id,
+      }), dot(color), name))));
 }
 
 function showNotice(text, ok = false) {
@@ -51,33 +93,25 @@ const note = (lesson) => {
 
 // 수업 블록. 누르면 수업 상세로 간다.
 function lessonBlock(lesson) {
-  const link = h('a', {
-    class: `lesson ${lesson.status === 'canceled' ? 'canceled' : lesson.recheck ? 'recheck' : lesson.pending ? 'pending' : !teacher && lesson.ended ? 'past' : ''}`,
-    href: `/lesson?id=${lesson.id}`,
-    'aria-label': `${lesson.name} ${dateText(lesson.date)} ${timeRange(lesson)} ${note(lesson) ?? ''}`,
-  }, h('strong', {}, lesson.name),
-  teacher && note(lesson) ? h('span', {}, note(lesson)) : null,
-  h('span', {}, !teacher && note(lesson) ? note(lesson) : timeRange(lesson)),
-  teacher && !note(lesson) ? h('span', {}, lesson.place?.name ?? '장소 미정') : null);
+  const state = lesson.status === 'canceled' ? 'canceled' : lesson.recheck ? 'recheck' : lesson.pending ? 'pending' : !teacher && lesson.ended ? 'past' : '';
+  const text = [lesson.name, `${dateText(lesson.date)} ${timeRange(lesson)}`, lesson.place?.name ?? '장소 미정', note(lesson)].filter(Boolean);
+  const link = h('a', { class: `lesson ${state}`, href: `/lesson?id=${lesson.id}`, title: text.join('\n'), 'aria-label': text.join(', ') },
+    h('strong', {}, lesson.name),
+    note(lesson) ? h('span', { class: 'state' }, note(lesson)) : null,
+    teacher || !note(lesson) ? h('span', {}, timeRange(lesson)) : null,
+    teacher && !note(lesson) ? h('span', {}, lesson.place?.name ?? '장소 미정') : null);
   link.style.setProperty('--color', lesson.color);
+  link.style.setProperty('--text', textOn(lesson.color));
   return link;
 }
 
 // 개인 Google 캘린더 일정 블록. 클릭하면 Google 캘린더에서 열 수 있다.
 function googleBlock(event) {
-  const tag = event.htmlLink ? 'a' : 'div';
-  const props = {
-    class: 'lesson google-event',
-    'aria-label': `Google 일정 ${event.title} ${event.allDay ? '종일' : `${event.start}~${event.end}`}`,
-    ...(event.htmlLink && { href: event.htmlLink, target: '_blank', rel: 'noopener noreferrer' }),
-  };
-  return h(
-    tag,
-    props,
-    h('strong', {}, `G · ${event.title}`),
-    h('span', {}, event.allDay ? '종일 일정' : `${event.start} – ${event.end}`),
-    teacher && event.location ? h('span', {}, event.location) : null,
-  );
+  const time = event.allDay ? '종일 일정' : `${event.start} – ${event.end}`;
+  const text = [`Google 일정: ${event.title}`, `${dateText(event.date)} ${time}`, event.location].filter(Boolean);
+  const link = event.htmlLink && { href: event.htmlLink, target: '_blank', rel: 'noopener noreferrer' };
+  return h(link ? 'a' : 'div', { class: 'lesson google-event', title: text.join('\n'), 'aria-label': text.join(', '), role: link ? null : 'group', ...link },
+    h('strong', {}, `G · ${event.title}`), h('span', {}, time), teacher && event.location ? h('span', {}, event.location) : null);
 }
 
 const dayLabel = (day) => h('span', { class: day === today() ? 'day today' : 'day', 'aria-current': day === today() ? 'date' : null }, dayNumber(day));
@@ -155,10 +189,8 @@ function drawMonth(from, to, lessons, googleEvents) {
 function renderHeaderActions() {
   const actions = document.querySelector('#actions');
   if (!actions) return;
-  const primary = teacher
-    ? h('a', { class: 'button white', href: '/lesson-new' }, '+ 수업 등록')
-    : h('a', { class: 'button white', href: '/request' }, '일정 변경 요청');
-  actions.replaceChildren(primary);
+  // 교사의 수업 등록은 수업 그룹 화면에서 한다.
+  if (!teacher) actions.replaceChildren(h('a', { class: 'button white', href: '/request' }, '일정 변경 요청'));
 }
 
 function renderSyncPanel() {
@@ -366,16 +398,32 @@ async function draw() {
   ]);
   if (mine !== loading) return; // 그 사이에 다른 날짜로 넘어갔다
 
+  shown = { from, to, lessons, googleEvents };
   document.querySelector('#range').textContent = teacher
     ? `${monthText(from)} ${dayNumber(from)}일 – ${from.slice(0, 7) === to.slice(0, 7) ? '' : `${Number(to.slice(5, 7))}월 `}${dayNumber(to)}일`
     : monthText(from);
   history.replaceState(null, '', `?date=${date}`);
+  paint();
+}
+
+// 불러온 일정 중에서 고른 것만 그린다.
+function paint() {
+  if (!shown) return; // 아직 불러오는 중이다
+  const lessons = shown.lessons.filter((lesson) => isShown(lesson.groupId));
+  const googleEvents = isShown(GOOGLE) ? shown.googleEvents : [];
   const empty = document.querySelector('#empty');
   empty.hidden = lessons.length > 0 || googleEvents.length > 0;
-  empty.textContent = teacher ? '이번 주에는 등록한 수업이 없어요.' : '이 달에는 수업이 없어요.';
-  if (teacher) drawWeek(from, lessons, googleEvents);
-  else drawMonth(from, to, lessons, googleEvents);
+  if (shown.lessons.length || shown.googleEvents.length) empty.replaceChildren('체크한 수업 중에는 보여 줄 일정이 없어요.');
+  else if (teacher) empty.replaceChildren('이번 주에는 등록한 수업이 없어요. 수업은 ', h('a', { href: '/groups' }, '수업 그룹'), '에서 등록해요.');
+  else empty.replaceChildren('이 달에는 수업이 없어요.');
+  if (teacher) drawWeek(shown.from, lessons, googleEvents);
+  else drawMonth(shown.from, shown.to, lessons, googleEvents);
 }
+
+document.querySelectorAll('#filter [name=view]').forEach((input) => input.addEventListener('change', () => {
+  view.mode = input.value;
+  saveView();
+}));
 
 const go = (selector, next) => document.querySelector(selector).addEventListener('click', (event) => {
   date = next();
