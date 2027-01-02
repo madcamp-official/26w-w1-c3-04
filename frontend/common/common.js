@@ -157,8 +157,18 @@ export async function saveOrAsk(save, done) {
   await done();
 }
 
+// 화면을 내리면 상단 바를 얇게 줄이고, 맨 위로 돌아오면 원래 크기로 되돌린다. 모양은 style.css의 .page-head.small
+function shrinkHeadOnScroll() {
+  const head = document.querySelector('.page-head');
+  if (!head) return;
+  const update = () => head.classList.toggle('small', window.scrollY > 24);
+  window.addEventListener('scroll', update, { passive: true });
+  update();
+}
+
 // 왼쪽 메뉴를 그리고 로그인한 사람의 정보를 돌려준다.
 export async function startPage(current, { only } = {}) {
+  shrinkHeadOnScroll();
   const me = await api('GET', '/me');
   if (only && !only.includes(me.role)) location.replace('/home');
 
