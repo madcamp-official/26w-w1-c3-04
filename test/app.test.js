@@ -263,6 +263,11 @@ test('기간이 지난 코드와 너무 많은 시도를 막는다', { skip }, a
   assert.equal((await api(student, 'GET', `/invites/${renewed.data.code}`)).status, 429);
 });
 
+test('화면의 팔레트와 서버가 받는 색이 같다', async () => {
+  const colorsIn = async (path) => (await readFile(new URL(path, import.meta.url), 'utf8')).match(/#[0-9A-F]{6}/g).sort();
+  assert.deepEqual(await colorsIn('../frontend/group/group-form.js'), await colorsIn('../backend/group/groups.js'));
+});
+
 test('그룹은 만든 교사만 고칠 수 있다', { skip }, async () => {
   const teacher = await signIn('t3', 'teacher');
   const other = await signIn('t4', 'teacher');
@@ -280,10 +285,11 @@ test('그룹은 만든 교사만 고칠 수 있다', { skip }, async () => {
   for (const change of wrong) assert.equal((await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, ...change })).status, 400);
 
   const online = { type: 'online', name: '온라인', onlineUrl: 'https://example.com/class' };
-  await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, name: '중3 수학', schoolLevel: 'middle', times: math.times.slice(1), place: online });
+  await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, name: '중3 수학', schoolLevel: 'middle', color: '#DC2626', times: math.times.slice(1), place: online });
   const [group] = (await api(teacher, 'GET', '/groups')).data;
   assert.equal(group.name, '중3 수학');
   assert.equal(group.schoolLevel, 'middle');
+  assert.equal(group.color, '#DC2626');
   assert.equal(group.times.length, 1);
   assert.deepEqual(group.place, online);
 

@@ -5,7 +5,11 @@ import { renewCode, revokeCode } from './codes.js';
 import { UserError } from '../common/errors.js';
 import { readPlace, text, TIME } from '../common/input.js';
 
-const COLORS = ['#2563EB', '#047857', '#7C3AED', '#C2410C'];
+// 수업 그룹 색. 화면의 팔레트(frontend/group/group-form.js)와 같아야 한다.
+const COLORS = [
+  '#2563EB', '#047857', '#7C3AED', '#C2410C', '#DC2626', '#DB2777',
+  '#0D9488', '#CA8A04', '#65A30D', '#1E3A8A', '#A21CAF', '#78350F',
+];
 const SCHOOL_LEVELS = ['elementary', 'middle', 'high']; // 초등학생 이하, 중학생, 고등학생
 
 // 화면에서 보낸 값이 올바른지 확인하고, 필요한 값만 골라 돌려준다.
