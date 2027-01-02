@@ -935,3 +935,27 @@ test('교사가 일정 변경을 제안하고 학생이 모두 동의하면 바�
   assert.deepEqual(both.map((r) => r.data.done).sort(), [false, true]); // 동시에 동의해도 한 번만 바뀐다
   assert.equal((await api(friend, 'GET', `/lessons/${b}`)).data.date, '2090-01-18');
 });
+
+test('회원 탈퇴 시 계정과 연결된 데이터가 정리되고 세션이 만료된다', { skip }, async () => {
+  const { teacher, student, parent, groupId } = await makeClass('bye');
+  const [lessonId] = (await api(teacher, 'POST', '/lessons', lesson(groupId))).data.ids;
+  await api(teacher, 'POST', '/homeworks', { groupId, title: '탈퇴 테스트 과제', date: '2090-01-14', time: '17:00' });
+  await api(teacher, 'POST', '/progress/units', { groupId, titles: ['1단원'] });
+  await api(parent, 'POST', '/feedbacks/request', { groupId, studentId: (await api(teacher, 'GET', '/groups')).data[0].students[0].id });
+  await api(student, 'POST', '/requests', { lessonId, date: '2090-01-11', start: '10:00', end: '11:30', place: cafe.name });
+
+  // 학생 탈퇴 → 세션 무효화 및 재가입 가능
+  assert.equal((await api(student, 'DELETE', '/profile')).status, 200);
+  assert.equal((await api(student, 'GET', '/me')).status, 401);
+  assert.equal((await signIn('bye-s', 'student', 'signup', '재가입학생')).to, '/invite');
+
+  // 학부모 탈퇴 → 세션 무효화
+  assert.equal((await api(parent, 'DELETE', '/profile')).status, 200);
+  assert.equal((await api(parent, 'GET', '/me')).status, 401);
+
+  // 교사 탈퇴 → 수업 그룹과 하위 기록까지 함께 삭제
+  assert.equal((await api(teacher, 'DELETE', '/profile')).status, 200);
+  assert.equal((await api(teacher, 'GET', '/me')).status, 401);
+  const left = await db.query('SELECT id FROM class_groups WHERE id = $1', [groupId]);
+  assert.equal(left.rowCount, 0);
+});

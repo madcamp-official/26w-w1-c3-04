@@ -1,5 +1,5 @@
 // 프로필 설정. 수정을 누르면 같은 화면에서 이름, 연락처, 사진을 바꾼다.
-import { api, archivedList, avatar, h, ROLE_NAMES, run, startPage } from '../common/common.js';
+import { api, archivedList, ask, avatar, h, ROLE_NAMES, run, startPage } from '../common/common.js';
 import { dateText } from '../common/dates.js';
 import { badge } from '../study/study.js';
 
@@ -86,12 +86,25 @@ const noticeCard = () => h('section', { class: 'card' }, h('h2', {}, '알림 설
   return h('label', { class: 'switch-row' }, h('span', { class: 'grow' }, label), input);
 })));
 
+function withdraw() {
+  const detail = profile.role === 'teacher'
+    ? '탈퇴하면 계정 정보와 내가 만든 수업 그룹, 수업 일정, 과제, 진도, 피드백 기록이 모두 삭제되며 되돌릴 수 없어요.'
+    : '탈퇴하면 계정 정보와 연결된 수업, 일정 요청, 과제 제출 및 알림 기록이 모두 삭제되며 되돌릴 수 없어요.';
+  ask('정말 탈퇴할까요?', detail, [
+    ['취소', () => {}, 'light'],
+    ['탈퇴하기', async () => {
+      await api('DELETE', '/profile');
+      location.replace('/?withdrawn=1');
+    }, 'danger'],
+  ]);
+}
+
 function draw(editing = false) {
   photo = undefined;
   $('h1').textContent = editing ? '프로필 수정' : '프로필 설정';
   $('#actions').replaceChildren(...(editing
     ? [button('취소', () => { $('.message').hidden = true; draw(); }, 'gray'), h('button', { type: 'submit', class: 'button white', form: 'edit' }, '저장하기')]
-    : [button('수정', () => draw(true), 'white')]));
+    : [button('수정', () => draw(true), 'white'), button('탈퇴하기', withdraw, 'danger')]));
   $('#content').replaceChildren(editing ? editCard() : accountCard(), infoCard(editing), noticeCard());
 }
 

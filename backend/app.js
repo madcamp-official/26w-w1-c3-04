@@ -53,7 +53,7 @@ export function createApp({ db, google, calendarClient = null, cipher = null, ba
   app.use('/api/files', fileRoutes({ db }));
   app.use('/api/progress', progressRoutes({ db }));
   app.use('/api/feedbacks', feedbackRoutes({ db }));
-  app.use('/api/profile', profileRoutes({ db }));
+  app.use('/api/profile', profileRoutes({ db, baseUrl, google, cipher }));
   app.use('/api/notifications', notificationRoutes({ db }));
 
   // 위에서 처리하지 못한 주소

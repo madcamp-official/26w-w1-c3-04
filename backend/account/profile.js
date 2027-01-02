@@ -48,8 +48,9 @@ async function findInfo(db, { id, role }) {
   return [['자녀', row.family ?? none], ['수업 그룹', row.groups ?? none], teachers];
 }
 
-export function profileRoutes({ db }) {
+export function profileRoutes({ db, baseUrl = '', google = null, cipher = null }) {
   const router = express.Router();
+  const cookie = { httpOnly: true, sameSite: 'lax', secure: baseUrl.startsWith('https://'), path: '/' };
   router.use(requireRole('teacher', 'student', 'parent'));
 
   router.get('/', async (req, res) => {
@@ -119,6 +120,86 @@ export function profileRoutes({ db }) {
       await tx.query('DELETE FROM profile_photos WHERE user_id = $1', [req.user.id]);
       await tx.query('UPDATE users SET photo_url = NULL WHERE id = $1', [req.user.id]);
     });
+    res.json({ ok: true });
+  });
+
+  // 회원 탈퇴. 계정과 연결된 모든 데이터를 함께 지우고 로그아웃한다.
+  router.delete('/', async (req, res) => {
+    const userId = req.user.id;
+    let refreshToken = null;
+    await db.transaction(async (tx) => {
+      const { rows: [cal] } = await tx.query('SELECT refresh_token_enc FROM google_calendars WHERE user_id = $1', [userId]);
+      if (cal?.refresh_token_enc && cipher) {
+        try { refreshToken = cipher.decrypt(cal.refresh_token_enc); } catch { /* 복호화 실패해도 탈퇴 진행 */ }
+      }
+      const { rows: groupRows } = await tx.query('SELECT id FROM class_groups WHERE teacher_id = $1', [userId]);
+      const groupIds = groupRows.map((row) => row.id);
+
+      await tx.query(
+        `DELETE FROM google_events
+         WHERE user_id = $1 OR lesson_id IN (SELECT id FROM lessons WHERE group_id = ANY($2::bigint[]))`,
+        [userId, groupIds],
+      );
+      await tx.query(
+        `DELETE FROM files
+         WHERE submission_id IN (
+           SELECT id FROM submissions
+           WHERE student_id = $1 OR homework_id IN (SELECT id FROM homeworks WHERE group_id = ANY($2::bigint[]))
+         )
+         OR homework_id IN (SELECT id FROM homeworks WHERE group_id = ANY($2::bigint[]))`,
+        [userId, groupIds],
+      );
+      await tx.query(
+        `DELETE FROM submissions
+         WHERE student_id = $1 OR homework_id IN (SELECT id FROM homeworks WHERE group_id = ANY($2::bigint[]))`,
+        [userId, groupIds],
+      );
+      await tx.query('DELETE FROM homeworks WHERE group_id = ANY($1::bigint[])', [groupIds]);
+      await tx.query(
+        `DELETE FROM feedback_requests
+         WHERE parent_id = $1 OR student_id = $1 OR group_id = ANY($2::bigint[])
+           OR feedback_id IN (SELECT id FROM feedbacks WHERE student_id = $1 OR group_id = ANY($2::bigint[]))`,
+        [userId, groupIds],
+      );
+      await tx.query('DELETE FROM feedbacks WHERE student_id = $1 OR group_id = ANY($2::bigint[])', [userId, groupIds]);
+      await tx.query(
+        `DELETE FROM unit_progress
+         WHERE student_id = $1 OR unit_id IN (SELECT id FROM units WHERE group_id = ANY($2::bigint[]))`,
+        [userId, groupIds],
+      );
+      await tx.query('DELETE FROM units WHERE group_id = ANY($1::bigint[])', [groupIds]);
+      await tx.query(
+        `DELETE FROM change_answers
+         WHERE student_id = $1 OR request_id IN (
+           SELECT id FROM change_requests
+           WHERE requester_id = $1 OR lesson_id IN (SELECT id FROM lessons WHERE group_id = ANY($2::bigint[]))
+         )`,
+        [userId, groupIds],
+      );
+      await tx.query(
+        `DELETE FROM change_requests
+         WHERE requester_id = $1
+           OR lesson_id IN (SELECT id FROM lessons WHERE group_id = ANY($2::bigint[]))
+           OR old_place_id IN (SELECT id FROM places WHERE group_id = ANY($2::bigint[]))
+           OR new_place_id IN (SELECT id FROM places WHERE group_id = ANY($2::bigint[]))`,
+        [userId, groupIds],
+      );
+      await tx.query('DELETE FROM lessons WHERE group_id = ANY($1::bigint[])', [groupIds]);
+      await tx.query('DELETE FROM places WHERE group_id = ANY($1::bigint[])', [groupIds]);
+      await tx.query('DELETE FROM consents WHERE student_id = $1 OR group_id = ANY($2::bigint[])', [userId, groupIds]);
+      await tx.query('UPDATE consents SET parent_id = NULL WHERE parent_id = $1', [userId]);
+      await tx.query('DELETE FROM invite_codes WHERE student_id = $1 OR group_id = ANY($2::bigint[])', [userId, groupIds]);
+      await tx.query('DELETE FROM group_members WHERE user_id = $1 OR group_id = ANY($2::bigint[])', [userId, groupIds]);
+      await tx.query('DELETE FROM class_groups WHERE id = ANY($1::bigint[])', [groupIds]);
+      await tx.query('DELETE FROM parent_children WHERE parent_id = $1 OR student_id = $1', [userId]);
+      await tx.query('DELETE FROM notifications WHERE user_id = $1', [userId]);
+      await tx.query('DELETE FROM google_calendars WHERE user_id = $1', [userId]);
+      await tx.query('DELETE FROM users WHERE id = $1', [userId]);
+    });
+    if (refreshToken && google?.revokeToken) {
+      await google.revokeToken(refreshToken).catch(() => {});
+    }
+    res.clearCookie('session', cookie);
     res.json({ ok: true });
   });
 

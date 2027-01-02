@@ -9,9 +9,14 @@ const errors = {
   role_student: '학생으로 가입한 계정이에요. 학생 탭에서 로그인해 주세요.',
   role_parent: '학부모로 가입한 계정이에요. 학부모 탭에서 로그인해 주세요.',
 };
-const error = new URLSearchParams(location.search).get('error');
+const params = new URLSearchParams(location.search);
+const error = params.get('error');
+const message = document.querySelector('.message');
 if (Object.hasOwn(errors, error ?? '')) {
-  const message = document.querySelector('.message');
   message.textContent = errors[error];
+  message.hidden = false;
+} else if (params.get('withdrawn') === '1') {
+  message.textContent = '탈퇴가 완료되었어요. 그동안 TutorLog를 이용해 주셔서 감사합니다.';
+  message.classList.add('ok');
   message.hidden = false;
 }

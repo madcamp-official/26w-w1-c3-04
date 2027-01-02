@@ -136,8 +136,8 @@ export function ask(title, text, buttons, extra = []) {
   },
     h('h2', {}, title), text ? h('p', { class: 'sub' }, text) : null, extra, message,
     h('div', { class: 'row wrap dialog-buttons' },
-      buttons.map(([label, work]) => h('button', {
-        type: 'button', class: 'button',
+      buttons.map(([label, work, kind = '']) => h('button', {
+        type: 'button', class: kind ? `button ${kind}` : 'button',
         onclick: (event) => run(event.currentTarget, async () => { await work(); dialog.close(); }, message),
       }, label))),
     h('button', { type: 'button', class: 'close', 'aria-label': '닫기', autofocus: !extra.length, onclick: () => dialog.close() }, icon('close')));
