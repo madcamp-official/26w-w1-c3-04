@@ -26,10 +26,7 @@
           <section class="card">
             <h2 id="count">받은 요청</h2>
             <div id="pending" class="stack small"></div>
-          </section>
-          <section id="sent-card" class="card" hidden>
-            <h2>보낸 제안</h2>
-            <div id="sent" class="stack small"></div>
+            <div id="agreed" class="stack small" hidden></div>
           </section>
           <section id="slot-card" class="card" hidden>
             <h2>가능 시간 체크</h2>
@@ -37,12 +34,19 @@
             <div id="slots" class="slots"></div>
             <p class="sub">체크한 시간으로 승인돼요.</p>
           </section>
+          <section id="sent-card" class="card" hidden>
+            <h2 id="sent-title">보낸 요청</h2>
+            <div id="sent" class="stack small"></div>
+          </section>
           <section id="history-card" class="card" hidden>
             <h2>지난 요청</h2>
             <div id="history" class="stack small"></div>
           </section>
         </div>
-        <section id="detail" class="card"></section>
+        <div class="stack">
+          <section id="detail" class="card" hidden></section>
+          <section id="my-week" class="card" aria-label="나의 일정"></section>
+        </div>
       </div>
     </main>
   </div>

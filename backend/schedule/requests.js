@@ -133,7 +133,7 @@ export function requestRoutes({ db, calendarSync = null }) {
       );
       await notify(tx, byTeacher ? [...students, ...await parentIds(tx, lesson.groupId)] : [rows[0].teacher_id], {
         type: 'schedule', title: byTeacher ? '선생님이 일정 변경을 제안했어요' : `${req.user.name} ${req.user.role === 'student' ? '학생이' : '학부모가'} 일정 변경을 요청했어요`,
-        body: `${lesson.name} ${shortDate(lesson.date)} ${lesson.start}에서 ${shortDate(req.body.date)} ${req.body.start}로`, link: byTeacher ? '/request' : '/requests',
+        body: `${lesson.name} ${shortDate(lesson.date)} ${lesson.start}에서 ${shortDate(req.body.date)} ${req.body.start}로`, link: '/requests',
       });
       return added.rows[0].id;
     });
@@ -193,7 +193,7 @@ export function requestRoutes({ db, calendarSync = null }) {
         [request.id, reason],
       );
       await notify(tx, [request.requesterId], {
-        type: 'schedule', title: `${shortDate(request.old.date)} 수업 변경 ${request.fromTeacher ? '제안' : '요청'}이 거절됐어요`, body: reason, link: request.fromTeacher ? '/requests' : '/request',
+        type: 'schedule', title: `${shortDate(request.old.date)} 수업 변경 ${request.fromTeacher ? '제안' : '요청'}이 거절됐어요`, body: reason, link: '/requests',
       });
     });
     res.json({ ok: true });

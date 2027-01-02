@@ -371,15 +371,16 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .day { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; }
 .day.today { border-radius: 50%; background: var(--ink); color: #fff; font-weight: 700; }
 
-/* 교사의 주간 시간표. 한 시간은 56px */
-.week { display: grid; grid-template-columns: 56px repeat(7, minmax(110px, 1fr)); min-width: 840px; padding-bottom: 12px; }
+/* 일정 조율의 나의 일정. 한 시간의 높이 --hour는 week.js가 화면에 맞춰 정한다 */
+.week { display: grid; grid-template-columns: 48px repeat(7, minmax(84px, 1fr)); padding-bottom: 12px; }
 .week-head { display: flex; align-items: center; justify-content: center; gap: 6px; padding-bottom: 20px; }
-.week .hours span { display: block; height: 56px; color: var(--sub); font-size: 13px; line-height: 1; transform: translateY(-6px); }
+.week .hours span { display: block; height: var(--hour); color: var(--sub); font-size: 13px; line-height: 1; transform: translateY(-6px); }
 .week .hours span:last-child { height: 0; }
-.week-day { position: relative; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px 56px); }
-.week-day .lesson { position: absolute; }
+.week-day { position: relative; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px var(--hour)); }
+.week-day .lesson { position: absolute; padding: 3px 4px; font-size: 12px; line-height: 1.35; letter-spacing: -.3px; }
+.week-day .lesson strong { font-size: 13px; }
 
-/* 학생과 학부모의 월간 달력 */
+/* 캘린더의 월간 달력 */
 .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .month-head { padding: 0 10px 8px; font-size: 14px; }
 .month-day { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 112px; padding: 8px 4px; border-top: 1px solid var(--line); }

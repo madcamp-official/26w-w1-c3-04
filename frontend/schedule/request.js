@@ -2,7 +2,7 @@
 import { api, DAYS, h, run, startPage } from '../common/common.js';
 import { addDays, dateText, dayNumber, monday, toMinutes, today } from '../common/dates.js';
 import { createPlaceSearch } from '../common/map.js';
-import { askReject, compareBars, drawSlots, loadAvailability, requestTile, scheduleBox, senderText, sentTile, timeRange } from './schedule.js';
+import { compareBars, drawSlots, loadAvailability, scheduleBox, sentTile, timeRange } from './schedule.js';
 
 const $ = (selector) => document.querySelector(selector);
 const form = $('#form');
@@ -23,10 +23,10 @@ async function load() {
   const [lessons, requests] = await Promise.all([
     api('GET', `/lessons?from=${from}&to=${addDays(from, 60)}`), api('GET', '/requests')]);
 
-  const offers = requests.filter((request) => request.fromTeacher && !request.mine && request.status === 'pending');
-  const sent = requests.filter((request) => !offers.includes(request) && (!teacher || request.fromTeacher));
-  $('#offer-card').hidden = !offers.length;
-  $('#offers').replaceChildren(...offers.map(offerTile));
+  // 받은 것에는 일정 조율 화면에서 답한다
+  const waiting = requests.filter((request) => request.canAnswer).length;
+  $('#summary').replaceChildren(waiting ? h('a', { href: '/requests' }, `답할 ${teacher ? '요청' : '제안'}이 ${waiting}개 있어요.`) : '');
+  const sent = requests.filter((request) => request.fromTeacher === teacher);
   $('#sent').replaceChildren(...sent.slice(0, 10).map((request) => sentTile(request, load)));
   if (!sent.length) $('#sent').append(h('p', { class: 'sub' }, `아직 보낸 ${teacher ? '제안이' : '요청이'} 없어요.`));
 
@@ -52,19 +52,6 @@ async function load() {
     submit, h('p', { class: 'sub center' }, teacher ? '학생이나 학부모가 답해요. 학생이 여러 명이면 모두 동의해야 일정이 바뀌어요.' : '선생님이 승인하면 일정이 바뀌어요.'));
   pickLesson(first);
 }
-
-// 선생님의 제안에 답한다.
-const offerTile = (request) => requestTile(request, senderText(request),
-  request.reason ? h('p', { class: 'note' }, request.reason) : null,
-  request.canAnswer ? h('div', { class: 'row wrap dialog-buttons' },
-    h('button', { type: 'button', class: 'button light', onclick: () => askReject(request, load) }, '거절'),
-    h('button', {
-      type: 'button', class: 'button',
-      onclick: (event) => run(event.currentTarget, async () => {
-        await api('POST', `/requests/${request.id}/approve`);
-        await load();
-      }),
-    }, '동의하기')) : h('p', { class: 'sub' }, '동의했어요. 다른 학생의 답을 기다리고 있어요.'));
 
 function pickLesson(next) {
   lesson = next;

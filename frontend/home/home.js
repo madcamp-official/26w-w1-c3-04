@@ -46,13 +46,9 @@ function drawHomeworks(homeworks, role) {
 
 // 일정 조율: 내가 답할 것을 먼저, 그다음은 최근 것
 function drawRequests(requests, teacher) {
-  if (teacher) {
-    $('#request-link').href = '/requests';
-    $('#request-button').textContent = '일정 조율하기';
-  }
   const items = [...requests].sort((a, b) => b.canAnswer - a.canAnswer).slice(0, 2);
   $('#requests').replaceChildren(...items.map((request) => requestTile(request, senderText(request),
-    request.canAnswer ? h('a', { class: 'button light', href: teacher ? '/requests' : '/request' }, '답하기') : null)));
+    request.canAnswer ? h('a', { class: 'button light', href: '/requests' }, '답하기') : null)));
   if (!items.length) $('#requests').append(h('p', { class: 'sub' }, teacher ? '아직 주고받은 요청이 없어요.' : '아직 보낸 요청이 없어요.'));
 }
 
@@ -154,7 +150,7 @@ run(null, async () => {
   const waiting = requests.filter((request) => request.canAnswer);
 
   $('#summary').append(todays.length ? `오늘은 수업이 ${todays.length}개 있어요. ` : '오늘은 수업이 없어요. ');
-  if (waiting.length) $('#summary').append(h('a', { href: teacher ? '/requests' : '/request' }, `답할 ${teacher ? '요청' : '제안'}이 ${waiting.length}개 있어요.`));
+  if (waiting.length) $('#summary').append(h('a', { href: '/requests' }, `답할 ${teacher ? '요청' : '제안'}이 ${waiting.length}개 있어요.`));
 
   $('#month').replaceChildren(...smallMonth(lessons));
   $('#next').replaceChildren(...coming.slice(0, 2).map((lesson, i) => lessonTile(i ? '그다음 수업' : '바로 다음 수업', lesson, i === 0)));

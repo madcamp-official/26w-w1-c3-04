@@ -166,7 +166,7 @@ export async function startPage(current, { only } = {}) {
   const menus = [
     ['홈', '/home', 'home'],
     ['캘린더', '/calendar', 'calendar'],
-    ['일정 조율', teacher ? '/requests' : '/request', 'clock'],
+    ['일정 조율', '/requests', 'clock'],
   ];
   const study = [
     ['과제', '/homework', 'homework'],
