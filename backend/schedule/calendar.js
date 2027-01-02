@@ -14,7 +14,7 @@ const SYNC_PAST_DAYS = 30;
 const SYNC_FUTURE_DAYS = 180;
 
 // 가입하면서 캘린더를 연결한 뒤에 갈 화면
-const NEXT = { home: '/home', invite: '/invite' };
+const NEXT = { home: '/home', invite: '/invite', notifications: '/notifications' };
 
 const randomText = () => randomBytes(32).toString('base64url');
 

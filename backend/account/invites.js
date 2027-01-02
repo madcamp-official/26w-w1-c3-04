@@ -1,9 +1,9 @@
 // 학생과 학부모가 초대 코드를 확인하고 그룹에 참여하는 파일.
 import express from 'express';
 import { requireRole } from './auth.js';
-import { renewCode } from '../group/codes.js';
+import { needsConsent, requestConsent } from './consents.js';
 import { UserError } from '../common/errors.js';
-import { notify } from '../home/notifications.js';
+import { joinGroup, linkChild } from '../group/join.js';
 
 const MAX_MISSES = 10;
 const WAIT = 10 * 60 * 1000;
@@ -21,7 +21,7 @@ export function inviteRoutes({ db }) {
     // FOR UPDATE OF g: 교사가 그룹을 고치는 일과 겹치지 않게 순서를 세운다.
     const { rows } = await tx.query(
       `SELECT i.role, i.student_id, i.expires_at <= now() AS expired,
-              g.id, g.name, g.teacher_id, g.subject, g.color, t.name AS teacher, c.name AS child
+              g.id, g.name, g.teacher_id, g.subject, g.color, g.school_level, t.name AS teacher, c.name AS child
        FROM invite_codes i
        JOIN class_groups g ON g.id = i.group_id
        JOIN users t ON t.id = g.teacher_id
@@ -50,39 +50,25 @@ export function inviteRoutes({ db }) {
        FROM group_times WHERE group_id = $1 ORDER BY weekday, start_time`,
       [invite.id],
     );
-    res.json({ name: invite.name, color: invite.color, teacher: invite.teacher, child: invite.child, times });
+    res.json({ name: invite.name, color: invite.color, teacher: invite.teacher, child: invite.child, times, needsConsent: await needsConsent(db, invite, req.user) });
   });
 
   router.post('/:code/join', requireRole('student', 'parent'), async (req, res) => {
     await db.transaction(async (tx) => {
       const invite = await findInvite(tx, req);
-      if (invite.role === 'parent') {
-        await tx.query('INSERT INTO parent_children (parent_id, student_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [
-          req.user.id, invite.student_id,
-        ]);
-      }
-      const joined = await tx.query(
-        `INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)
-         ON CONFLICT (group_id, user_id) DO UPDATE SET revoked_at = NULL, joined_at = now()
-         WHERE group_members.revoked_at IS NOT NULL`,
-        [invite.id, req.user.id],
-      );
-      // 학생이 새로 들어오면 그 학생의 학부모 코드를 만든다.
-      if (invite.role === 'student' && joined.rowCount) {
-        await renewCode(tx, invite, req.user.id);
-        // 아직 마감 전인 과제는 새로 온 학생도 받는다.
-        await tx.query(
-          `INSERT INTO submissions (homework_id, student_id)
-           SELECT id, $2 FROM homeworks WHERE group_id = $1 AND deleted_at IS NULL AND due_at > now()
-           ON CONFLICT DO NOTHING`,
-          [invite.id, req.user.id],
-        );
-      }
-      if (joined.rowCount) {
-        await notify(tx, [invite.teacher_id], {
-          type: 'group', title: `${req.user.name} ${invite.role === 'student' ? '학생이' : '학부모가'} ${invite.name}에 참여했어요`, link: '/groups',
-        });
-      }
+      if (await needsConsent(tx, invite, req.user)) throw new UserError(403, '초등학생 이하 수업은 학부모 동의를 먼저 받아야 해요.');
+      if (invite.role === 'parent') await linkChild(tx, req.user.id, invite.student_id);
+      await joinGroup(tx, invite, req.user);
+    });
+    res.json({ ok: true });
+  });
+
+  // 초등학생 이하 그룹: 참여하는 대신 학부모에게 동의를 요청한다.
+  router.post('/:code/consent', requireRole('student'), async (req, res) => {
+    await db.transaction(async (tx) => {
+      const invite = await findInvite(tx, req);
+      if (!await needsConsent(tx, invite, req.user)) throw new UserError(409, '동의가 필요 없는 수업이에요. 바로 참여해 주세요.');
+      await requestConsent(tx, invite, req.user, req.body);
     });
     res.json({ ok: true });
   });

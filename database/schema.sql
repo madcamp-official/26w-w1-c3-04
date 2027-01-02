@@ -83,6 +83,16 @@ CREATE TABLE invite_codes (
 CREATE UNIQUE INDEX one_student_code ON invite_codes(group_id) WHERE role = 'student' AND revoked_at IS NULL;
 CREATE UNIQUE INDEX one_parent_code ON invite_codes(group_id, student_id) WHERE role = 'parent' AND revoked_at IS NULL;
 
+-- 초등학생 이하 그룹에 참여하는 학생의 학부모 동의 (학생마다 한 줄)
+CREATE TABLE consents (
+  student_id   bigint PRIMARY KEY REFERENCES users(id),
+  group_id     bigint NOT NULL REFERENCES class_groups(id),
+  parent_email text NOT NULL,                      -- 학생이 적은 학부모의 Google 이메일 (소문자)
+  parent_id    bigint REFERENCES users(id),        -- 동의한 학부모
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  approved_at  timestamptz                         -- 비어 있으면 아직 기다리는 중
+);
+
 -- 그룹의 정규 수업 시간 (요일마다 한 줄)
 CREATE TABLE group_times (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

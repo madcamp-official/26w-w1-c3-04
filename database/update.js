@@ -48,6 +48,17 @@ const UPDATES = [
     ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_school varchar(40);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS high_school varchar(40);`,
   '교사의 출신 학교를 저장할 칸을 만들었어요.'],
+  ["to_regclass('public.consents') IS NOT NULL", `
+    CREATE TABLE IF NOT EXISTS consents (
+      student_id   bigint PRIMARY KEY REFERENCES users(id),
+      group_id     bigint NOT NULL REFERENCES class_groups(id),
+      parent_email text NOT NULL,                      -- 학생이 적은 학부모의 Google 이메일 (소문자)
+      parent_id    bigint REFERENCES users(id),        -- 동의한 학부모
+      requested_at timestamptz NOT NULL DEFAULT now(),
+      approved_at  timestamptz                         -- 비어 있으면 아직 기다리는 중
+    );
+    ALTER TABLE consents ENABLE ROW LEVEL SECURITY;`,
+  '학부모 동의를 저장할 자리를 만들었어요.'],
 ];
 
 export async function updateDb(db) {

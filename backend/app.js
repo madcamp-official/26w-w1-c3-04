@@ -8,6 +8,7 @@ import { feedbackRoutes } from './study/feedbacks.js';
 import { fileRoutes } from './study/files.js';
 import { groupRoutes } from './group/groups.js';
 import { homeworkRoutes } from './study/homeworks.js';
+import { consentRoutes } from './account/consents.js';
 import { inviteRoutes } from './account/invites.js';
 import { lessonRoutes } from './schedule/lessons.js';
 import { notificationRoutes, tellLateHomeworks } from './home/notifications.js';
@@ -40,6 +41,7 @@ export function createApp({ db, google, calendarClient = null, cipher = null, ba
   app.use(authRoutes({ db, google, baseUrl }));
   app.use('/api/groups', groupRoutes({ db }));
   app.use('/api/invites', inviteRoutes({ db }));
+  app.use('/api/consents', consentRoutes({ db }));
   app.use('/api/lessons', lessonRoutes({ db, calendarSync }));
   app.use('/api/requests', requestRoutes({ db, calendarSync }));
   app.use('/api/homeworks', homeworkRoutes({ db }));

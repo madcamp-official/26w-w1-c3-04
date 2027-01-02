@@ -54,9 +54,15 @@ export function notificationRoutes({ db }) {
          CASE WHEN link LIKE '%&recheck=1' THEN (
            SELECT l.id FROM google_events ge JOIN lessons l ON l.id = ge.lesson_id
            WHERE ge.user_id = $1 AND ge.deleted_at IS NOT NULL AND l.status <> 'canceled'
-             AND link = '/lesson?id=' || l.id || '&recheck=1') END AS "recheckId"
+             AND link = '/lesson?id=' || l.id || '&recheck=1') END AS "recheckId",
+         -- 아직 답하지 않은 학부모 동의 요청이면 그 학생
+         CASE WHEN link LIKE '/home?consent=%' THEN (
+           SELECT json_build_object('studentId', s.id::text, 'student', s.name, 'group', g.name)
+           FROM consents c JOIN users s ON s.id = c.student_id JOIN class_groups g ON g.id = c.group_id
+           WHERE c.parent_email = lower($2) AND c.approved_at IS NULL AND g.status = 'active'
+             AND link = '/home?consent=' || c.student_id) END AS consent
        FROM notifications WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 50`,
-      [req.user.id],
+      [req.user.id, req.user.email],
     );
     res.json(rows);
   });

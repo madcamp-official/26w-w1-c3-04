@@ -1,6 +1,7 @@
 // 가입, 로그인, 로그아웃과 "지금 누가 로그인했는지"를 다루는 파일.
 import express from 'express';
 import { createHash, randomBytes } from 'node:crypto';
+import { tellWaiting } from './consents.js';
 import { UserError } from '../common/errors.js';
 
 const ROLES = { teacher: '교사', student: '학생', parent: '학부모' };
@@ -86,7 +87,7 @@ export function authRoutes({ db, google, baseUrl }) {
       return res.redirect(`${page}?error=google`);
     }
 
-    const find = () => db.query('SELECT id, role FROM users WHERE google_id = $1', [profile.googleId]);
+    const find = () => db.query('SELECT id, role, email FROM users WHERE google_id = $1', [profile.googleId]);
     let user = (await find()).rows[0];
     const isNew = !user;
 
@@ -94,7 +95,7 @@ export function authRoutes({ db, google, baseUrl }) {
       if (saved.mode !== 'signup') return res.redirect('/?error=not_joined');
       const added = await db.query(
         `INSERT INTO users (google_id, email, name, role, photo_url) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT DO NOTHING RETURNING id, role`,
+         ON CONFLICT DO NOTHING RETURNING id, role, email`,
         [profile.googleId, profile.email, saved.name, saved.role, profile.photoUrl],
       );
       user = added.rows[0] ?? (await find()).rows[0];
@@ -116,7 +117,9 @@ export function authRoutes({ db, google, baseUrl }) {
        WHERE m.user_id = $1 AND m.revoked_at IS NULL AND g.status = 'active' LIMIT 1`,
       [user.id],
     );
-    const next = user.role === 'teacher' || joined.rowCount ? 'home' : 'invite';
+    // 자녀의 동의 요청이 와 있는 학부모는 코드 대신 알림부터 본다.
+    const waiting = await tellWaiting(db, user, isNew);
+    const next = user.role === 'teacher' || joined.rowCount ? 'home' : waiting ? 'notifications' : 'invite';
     res.redirect(isNew && saved.calendar ? `/auth/google/calendar?next=${next}` : `/${next}`);
   });
 
