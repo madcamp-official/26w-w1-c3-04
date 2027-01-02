@@ -134,6 +134,12 @@ test('화면이 열리고 없는 주소는 404로 답한다', async () => {
   assert.deepEqual(await (await fetch(`${url}/api/health`)).json(), { ok: true });
   assert.match(await (await fetch(url)).text(), /<h1>회원가입<\/h1>/);
   assert.match(await (await fetch(`${url}/login`)).text(), /<h1>로그인<\/h1>/);
+  // Google 앱 공개에 필요한 두 화면은 로그인 없이 열리고, 첫 화면에서 갈 수 있어야 한다.
+  const first = await (await fetch(url)).text();
+  for (const [path, title] of [['/privacy', '개인정보처리방침'], ['/terms', '서비스 약관']]) {
+    assert.ok(first.includes(`href="${path}"`));
+    assert.ok((await (await fetch(url + path)).text()).includes(`<h1>${title}</h1>`));
+  }
   assert.match(await (await fetch(`${url}/calendar`)).text(), /href="\/auth\/google\/calendar"/);
   assert.match(await (await fetch(`${url}/home`)).text(), /id="home-google-sync"/);
   assert.equal((await api(null, 'GET', '/calendar/status')).status, 401);
