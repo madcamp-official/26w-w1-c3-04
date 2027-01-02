@@ -37,12 +37,18 @@
         <section class="card">
           <div class="row wrap">
             <h2 id="range" class="grow" aria-live="polite"></h2>
-            <div id="legend" class="row wrap"></div>
             <div class="row">
               <button id="prev" class="button light" type="button" aria-label="이전">‹</button>
               <button id="today" class="button light" type="button">오늘</button>
               <button id="next" class="button light" type="button" aria-label="다음">›</button>
             </div>
+          </div>
+          <div id="filter" class="row wrap calendar-filter" hidden>
+            <div class="choices" role="radiogroup" aria-label="캘린더에 표시할 수업">
+              <label><input type="radio" name="view" value="all" checked><span>전체 보기</span></label>
+              <label><input type="radio" name="view" value="pick"><span>선택 보기</span></label>
+            </div>
+            <div id="legend" class="row wrap"></div>
           </div>
           <p id="empty" class="sub" hidden></p>
           <div class="scroll"><div id="calendar"></div></div>

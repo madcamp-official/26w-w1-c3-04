@@ -15,13 +15,18 @@
 | PUT | /api/profile/photo | 사진 바꾸기 (JPG, PNG, 5MB까지) | 본문은 파일 | `{ photoUrl }` | 로그인 |
 | DELETE | /api/profile/photo | 기본 이미지로 바꾸기 | 없음 | `{ ok }` | 로그인 |
 | GET | /api/groups | 내 수업 그룹 목록. 교사에게는 학생 명단과 초대 코드도 줌 | 없음 | 그룹 목록 | 로그인 |
-| POST | /api/groups | 그룹 만들기 | `{ name, subject, schoolLevel, color, times, place }`. schoolLevel은 `elementary`, `middle`, `high` | `{ id, studentCode }` | 교사 |
+| POST | /api/groups | 그룹 만들기 | `{ name, subject, schoolLevel, color, times, place }`. schoolLevel은 `elementary`, `middle`, `high`. color는 `#2563EB` 모양의 색 코드 | `{ id, studentCode }` | 교사 |
 | PUT | /api/groups/:id | 그룹 고치기 | 만들기와 같음 | `{ ok }` | 만든 교사 |
 | POST | /api/groups/:id/archive | 그룹 보관 | 없음 | `{ ok }` | 만든 교사 |
 | POST | /api/groups/:id/codes | 새 초대 코드 | `{}` 또는 `{ studentId }`(학부모 코드) | `{ code }` | 만든 교사 |
 | DELETE | /api/groups/:id/students/:studentId | 학생 내보내기 | 없음 | `{ ok }` | 만든 교사 |
-| GET | /api/invites/:code | 코드가 어떤 수업인지 확인 | 없음 | `{ name, color, teacher, child, times }` | 학생, 학부모 |
-| POST | /api/invites/:code/join | 수업에 참여 | 없음 | `{ ok }` | 학생, 학부모 |
+| GET | /api/invites/:code | 코드가 어떤 수업인지 확인 | 없음 | `{ name, color, teacher, child, times, needsConsent }` | 학생, 학부모 |
+| POST | /api/invites/:code/join | 수업에 참여. 학부모 동의가 필요한 학생은 403 | 없음 | `{ ok }` | 학생, 학부모 |
+| POST | /api/invites/:code/consent | 초등학생 이하 그룹: 학부모에게 동의 요청 | `{ email }` | `{ ok }` | 학생 |
+| GET | /api/consents/mine | 내가 보낸 동의 요청 | 없음 | `{ waiting }` (없으면 null) | 학생 |
+| DELETE | /api/consents/mine | 동의 요청 취소 | 없음 | `{ ok }` | 학생 |
+| POST | /api/consents/:studentId/approve | 동의하고 자녀와 함께 참여 | `{ agreed: true }` | `{ ok }` | 요청받은 학부모 |
+| POST | /api/consents/:studentId/decline | 동의하지 않기 | 없음 | `{ ok }` | 요청받은 학부모 |
 | GET | /api/lessons | 기간 안의 수업 목록 (70일까지) | 주소 뒤에 `from`, `to` | 수업 목록 | 로그인 |
 | GET | /api/lessons/availability | 누가 언제 바쁜지와 모두 가능한 시간 | 주소 뒤에 `groupId`, `date`, `minutes`, `lessonId`(옮길 수업, 선택) | `{ open, close, people, slots }` | 그룹에 참여한 사람 |
 | GET | /api/lessons/:id | 수업 상세. 비공개 메모는 교사에게만 줌 | 없음 | 수업 | 그룹에 참여한 사람 |

@@ -249,6 +249,52 @@ test('초대 코드로 학생과 학부모가 참여한다', { skip }, async () 
   assert.equal((await api(student, 'POST', `/invites/${after.studentCode.code}/join`)).status, 200);
 });
 
+test('초등학생 이하 그룹은 학부모가 동의해야 참여한다', { skip }, async () => {
+  const teacher = await signIn('ct', 'teacher', 'signup', '한지우');
+  const student = await signIn('cs', 'student', 'signup', '김하늘');
+  const other = await signIn('co', 'parent');
+  const { data } = await api(teacher, 'POST', '/groups', { ...math, name: '초등 국어', schoolLevel: 'elementary' });
+  const invite = `/invites/${data.studentCode}`;
+  const ask = (email) => api(student, 'POST', `${invite}/consent`, { email });
+
+  assert.equal((await api(student, 'GET', invite)).data.needsConsent, true);
+  assert.equal((await api(student, 'POST', `${invite}/join`)).status, 403);
+  for (const wrong of ['', 'abc', 'cs@example.com']) assert.equal((await ask(wrong)).status, 400);
+
+  // 학부모가 아직 가입하지 않았어도 요청할 수 있고, 가입하면 알림부터 본다
+  assert.equal((await ask('CP@example.com')).status, 200);
+  assert.equal((await api(student, 'GET', '/consents/mine')).data.waiting.email, 'cp@example.com');
+  const parent = await signIn('cp', 'parent', 'signup', '김현정');
+  assert.equal(parent.to, '/notifications');
+  await ask('cp@example.com'); // 같은 요청은 알림을 또 보내지 않는다
+  const notices = (await api(parent, 'GET', '/notifications')).data;
+  assert.equal(notices.length, 1);
+  const { studentId } = notices[0].consent;
+
+  // 요청받은 학부모만, 체크한 다음에만 승인할 수 있다
+  assert.equal((await api(other, 'POST', `/consents/${studentId}/approve`, { agreed: true })).status, 404);
+  assert.equal((await api(student, 'POST', `/consents/${studentId}/approve`, { agreed: true })).status, 403);
+  assert.equal((await api(parent, 'POST', `/consents/${studentId}/approve`, { agreed: false })).status, 400);
+  assert.deepEqual((await api(student, 'GET', '/groups')).data, []);
+
+  // 거절하면 참여하지 못하고, 다시 요청할 수 있다. 가입한 학부모에게는 바로 알림이 간다
+  assert.equal((await api(parent, 'POST', `/consents/${studentId}/decline`)).status, 200);
+  assert.equal((await api(student, 'GET', '/consents/mine')).data.waiting, null);
+  await ask('cp@example.com');
+  assert.equal((await api(parent, 'GET', '/notifications')).data.length, 2);
+  assert.equal((await api(parent, 'POST', `/consents/${studentId}/approve`, { agreed: true })).status, 200);
+  assert.equal((await api(parent, 'POST', `/consents/${studentId}/approve`, { agreed: true })).status, 404);
+
+  const [group] = (await api(teacher, 'GET', '/groups')).data;
+  assert.deepEqual(group.students.map((s) => [s.name, s.parentJoined]), [['김하늘', true]]);
+  for (const user of [student, parent]) assert.equal((await api(user, 'GET', '/groups')).data[0].name, '초등 국어');
+
+  // 한 번 동의받은 학생은 다음 초등학생 이하 그룹에 바로 참여한다
+  const next = (await api(teacher, 'POST', '/groups', { ...math, schoolLevel: 'elementary' })).data;
+  assert.equal((await api(student, 'GET', `/invites/${next.studentCode}`)).data.needsConsent, false);
+  assert.equal((await api(student, 'POST', `/invites/${next.studentCode}/join`)).status, 200);
+});
+
 test('기간이 지난 코드와 너무 많은 시도를 막는다', { skip }, async () => {
   const teacher = await signIn('t2', 'teacher');
   const student = await signIn('s2', 'student');
@@ -275,15 +321,16 @@ test('그룹은 만든 교사만 고칠 수 있다', { skip }, async () => {
   assert.equal((await api(other, 'POST', `/groups/${data.id}/archive`)).status, 404);
   assert.equal((await api(other, 'POST', `/groups/${data.id}/codes`, {})).status, 404);
 
-  const wrong = [{ name: ' ' }, { color: 'red' }, { schoolLevel: undefined }, { schoolLevel: 'college' }, { times: [] }, { times: [{ weekday: 1, start: '18:00', end: '17:00' }] },
+  const wrong = [{ name: ' ' }, { color: 'red' }, { color: ['#DC2626'] }, { color: '#DC2626\n' }, { schoolLevel: undefined }, { schoolLevel: 'college' }, { times: [] }, { times: [{ weekday: 1, start: '18:00', end: '17:00' }] },
     { place: { type: 'online', name: '온라인', onlineUrl: 'javascript:alert(1)' } }];
   for (const change of wrong) assert.equal((await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, ...change })).status, 400);
 
   const online = { type: 'online', name: '온라인', onlineUrl: 'https://example.com/class' };
-  await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, name: '중3 수학', schoolLevel: 'middle', times: math.times.slice(1), place: online });
+  await api(teacher, 'PUT', `/groups/${data.id}`, { ...math, name: '중3 수학', schoolLevel: 'middle', color: '#a1b2c3', times: math.times.slice(1), place: online });
   const [group] = (await api(teacher, 'GET', '/groups')).data;
   assert.equal(group.name, '중3 수학');
   assert.equal(group.schoolLevel, 'middle');
+  assert.equal(group.color, '#A1B2C3');
   assert.equal(group.times.length, 1);
   assert.deepEqual(group.place, online);
 
@@ -592,7 +639,7 @@ test('피드백은 학부모만 보고, 요청하면 교사에게 알림이 간�
 test('예전 데이터베이스를 데이터 그대로 고친다', { skip }, async () => {
   // 마감이 지난 예전 과제로 알림이 한꺼번에 오지 않는지도 본다
   const before = await db.query('SELECT count(*) FROM files');
-  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; ALTER TABLE google_calendars DROP COLUMN calendar_selected; DROP TABLE profile_photos; DROP TABLE change_answers; ALTER TABLE class_groups DROP COLUMN school_level; ALTER TABLE users DROP COLUMN middle_school, DROP COLUMN high_school;');
+  await db.query('ALTER TABLE files DROP COLUMN content; UPDATE files SET storage_path = id::text; ALTER TABLE files ALTER COLUMN storage_path SET NOT NULL; ALTER TABLE homeworks DROP COLUMN late_told_at; ALTER TABLE google_events DROP COLUMN deleted_at; ALTER TABLE google_calendars DROP COLUMN calendar_selected; DROP TABLE profile_photos; DROP TABLE change_answers; DROP TABLE consents; ALTER TABLE class_groups DROP COLUMN school_level; ALTER TABLE users DROP COLUMN middle_school, DROP COLUMN high_school;');
   await db.query("UPDATE homeworks SET due_at = now() - interval '1 day'");
   await updateDb(db);
   await updateDb(db); // 두 번 실행해도 괜찮다

@@ -154,7 +154,6 @@ run(null, async () => {
 
   $('#summary').append(todays.length ? `오늘은 수업이 ${todays.length}개 있어요. ` : '오늘은 수업이 없어요. ');
   if (waiting.length) $('#summary').append(h('a', { href: teacher ? '/requests' : '/request' }, `답할 ${teacher ? '요청' : '제안'}이 ${waiting.length}개 있어요.`));
-  if (teacher && groups.length) $('#actions').append(h('a', { class: 'button white', href: '/lesson-new' }, '+ 수업 등록'));
 
   $('#month').replaceChildren(...smallMonth(lessons));
   $('#next').replaceChildren(...coming.slice(0, 2).map((lesson, i) => lessonTile(i ? '그다음 수업' : '바로 다음 수업', lesson, i === 0)));

@@ -70,5 +70,5 @@ run(null, async () => {
   await refresh();
   if (!group) return;
   document.querySelector('#title').textContent = group.name;
-  document.querySelector('#fields').replaceChildren(...groupFields(group));
+  document.querySelector('#fields').replaceChildren(...groupFields(group, groups));
 });
