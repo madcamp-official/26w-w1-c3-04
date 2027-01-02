@@ -1,5 +1,5 @@
 // 알림. 열면 모두 읽은 것으로 바뀐다.
-import { api, ask, h, run, startPage } from '../common/common.js';
+import { api, ask, h, markAllRead, run, startPage } from '../common/common.js';
 import { nearText, today } from '../common/dates.js';
 import { badge } from '../study/study.js';
 import { recheckButtons } from '../schedule/sync.js';
@@ -46,7 +46,7 @@ async function draw() {
     : h('p', { class: 'sub' }, '아직 알림이 없어요.')));
   if (notifications.some((item) => item.unread)) {
     await api('POST', '/notifications/read', { lastId: notifications[0].id });
-    document.querySelector('.bell .new')?.remove();
+    markAllRead();
   }
 }
 

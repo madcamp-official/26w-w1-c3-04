@@ -481,11 +481,14 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
     if (!isConfigured()) return [];
     try {
       const result = await withConnection(userId, async (conn, refreshToken) => {
-        const events = (await Promise.all(calendarsToRead(conn).map((id) => calendarClient.listRangeEvents(refreshToken, id, {
-          timeMin: from.toISOString(),
-          timeMax: to.toISOString(),
-        })))).flat();
-        const { rows } = await db.query('SELECT google_event_id FROM google_events WHERE user_id = $1', [userId]);
+        const [found, { rows }] = await Promise.all([
+          Promise.all(calendarsToRead(conn).map((id) => calendarClient.listRangeEvents(refreshToken, id, {
+            timeMin: from.toISOString(),
+            timeMax: to.toISOString(),
+          }))),
+          db.query('SELECT google_event_id FROM google_events WHERE user_id = $1', [userId]),
+        ]);
+        const events = found.flat();
         const mappedIds = new Set(rows.map((r) => r.google_event_id));
         return events
           .filter((item) => !mappedIds.has(item.id) && !item?.extendedProperties?.private?.tutorlogLessonId)
@@ -515,8 +518,7 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
       ? { start: koreaTime(movingLesson.date, movingLesson.start), end: koreaTime(movingLesson.date, movingLesson.end) }
       : null;
 
-    const busy = [];
-    for (const conn of connections) {
+    const found = await Promise.all(connections.map(async (conn) => {
       try {
         const refreshToken = cipher.decrypt(conn.refreshTokenEnc);
         const ranges = (await Promise.all(calendarsToRead(conn).map((calendarId) => calendarClient.queryFreeBusy(refreshToken, {
@@ -527,18 +529,31 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
         const parsed = ranges
           .map((r) => ({ userId: conn.userId, start: new Date(r.start), end: new Date(r.end) }))
           .filter((r) => !Number.isNaN(r.start.getTime()) && !Number.isNaN(r.end.getTime()) && r.end > r.start);
-        busy.push(...subtractInterval(parsed, movingExclude));
+        return subtractInterval(parsed, movingExclude);
       } catch (error) {
         if (error instanceof GoogleApiError && error.reconnect) await markReconnectNeeded(conn.userId);
         console.error(`Google freeBusy 조회 실패(user=${conn.userId}):`, error.message);
+        return [];
       }
-    }
-    return busy;
+    }));
+    return found.flat();
+  }
+
+  // 내 Google 캘린더 목록. 화면을 옮길 때마다 Google에 묻지 않게 5분 동안 기억한다.
+  const calendarLists = new Map(); // 암호화한 토큰 -> { calendars, until }
+  async function listCalendars(conn) {
+    const saved = calendarLists.get(conn.refreshTokenEnc);
+    if (saved && saved.until > Date.now()) return saved.calendars;
+    const calendars = await calendarClient.listCalendars(decryptToken(conn));
+    for (const [key, { until }] of calendarLists) if (until <= Date.now()) calendarLists.delete(key);
+    calendarLists.set(conn.refreshTokenEnc, { calendars, until: Date.now() + 5 * MINUTE });
+    return calendars;
   }
 
   return {
     isConfigured,
     getConnection,
+    listCalendars,
     pushLessonsForUser,
     pushLessonsForGroup,
     deleteMappedEvents,
@@ -627,8 +642,7 @@ export function calendarRoutes({ db, google, calendarClient, cipher, baseUrl, ca
     let calendars = [{ id: conn.calendarId, summary: conn.calendarId === 'primary' ? '기본 캘린더' : conn.calendarId, primary: conn.calendarId === 'primary' }];
     if (configured && conn.status === 'connected') {
       try {
-        const refreshToken = cipher.decrypt(conn.refreshTokenEnc);
-        const fetched = await calendarClient.listCalendars(refreshToken);
+        const fetched = await calendarSync.listCalendars(conn);
         if (fetched.length) calendars = fetched;
       } catch (error) {
         if (error instanceof GoogleApiError && error.reconnect) {

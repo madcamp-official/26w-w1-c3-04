@@ -13,7 +13,8 @@ let loading = 0;
 
 const titleOf = (request) => (request.fromTeacher ? '선생님의 제안' : `${request.who}의 요청`);
 
-async function load() {
+// week: 요청을 기다리는 동안 미리 불러온 "나의 일정"
+async function load(week = null) {
   const requests = await api('GET', '/requests');
   const pending = requests.filter((r) => r.canAnswer);
   // 나는 동의했고 다른 학생의 답을 기다리는 제안
@@ -33,7 +34,7 @@ async function load() {
   $('#detail').hidden = !pending.length;
   $('#slot-card').hidden = !teacher || !pending.length; // 시간을 고쳐서 승인하는 것은 교사만 할 수 있다
   // 답할 것이 있으면 바꿀 날짜가 있는 주를 함께 보여 준다
-  await Promise.all(pending.length ? [select(pending, pending[0])] : [myWeek.show()]);
+  await Promise.all(pending.length ? [select(pending, pending[0])] : [week ?? myWeek.show()]);
 }
 
 async function select(pending, request) {
@@ -86,5 +87,7 @@ function draw(request, result, selected) {
 run(null, async () => {
   teacher = (await startPage('일정 조율')).role === 'teacher';
   if (teacher) $('#sent-title').textContent = '보낸 제안';
-  await load();
+  const week = myWeek.show();
+  week.catch(() => {}); // 이유는 아래의 load가 보여 준다
+  await load(week);
 });

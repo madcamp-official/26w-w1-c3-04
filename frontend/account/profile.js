@@ -1,5 +1,5 @@
 // 프로필 설정. 수정을 누르면 같은 화면에서 이름, 연락처, 사진을 바꾼다.
-import { api, archivedList, ask, avatar, h, ROLE_NAMES, run, startPage } from '../common/common.js';
+import { api, archivedList, ask, avatar, forgetMe, h, ROLE_NAMES, run, startPage } from '../common/common.js';
 import { dateText } from '../common/dates.js';
 import { badge } from '../study/study.js';
 
@@ -115,14 +115,17 @@ function save(event) {
     await api('PUT', '/profile', body);
     if (photo) await api('PUT', '/profile/photo', photo);
     else if (photo === null) await api('DELETE', '/profile/photo');
+    forgetMe(); // 이름과 사진이 바뀌었으니 새로 받는다
     await load();
   });
 }
 
 async function load() {
-  await startPage('프로필'); // 사이드바의 이름과 사진도 새로 그린다
-  profile = await api('GET', '/profile');
-  archived = profile.role === 'teacher' ? [] : await api('GET', '/groups/archived'); // 교사는 그룹 편집에서 본다
+  const me = await startPage('프로필'); // 사이드바의 이름과 사진도 새로 그린다
+  [profile, archived] = await Promise.all([
+    api('GET', '/profile'),
+    me.role === 'teacher' ? [] : api('GET', '/groups/archived'), // 교사는 그룹 편집에서 본다
+  ]);
   draw();
 }
 
