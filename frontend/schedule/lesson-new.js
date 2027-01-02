@@ -76,7 +76,7 @@ form.addEventListener('submit', (event) => {
 });
 
 run(null, async () => {
-  await startPage('캘린더', { only: ['teacher'] });
+  await startPage('수업 그룹', { only: ['teacher'] });
   groups = await api('GET', '/groups');
   if (!groups.length) return location.replace('/groups');
   form.hidden = false;

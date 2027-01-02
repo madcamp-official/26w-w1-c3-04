@@ -155,10 +155,8 @@ function drawMonth(from, to, lessons, googleEvents) {
 function renderHeaderActions() {
   const actions = document.querySelector('#actions');
   if (!actions) return;
-  const primary = teacher
-    ? h('a', { class: 'button white', href: '/lesson-new' }, '+ 수업 등록')
-    : h('a', { class: 'button white', href: '/request' }, '일정 변경 요청');
-  actions.replaceChildren(primary);
+  // 교사의 수업 등록은 수업 그룹 화면에서 한다.
+  if (!teacher) actions.replaceChildren(h('a', { class: 'button white', href: '/request' }, '일정 변경 요청'));
 }
 
 function renderSyncPanel() {
@@ -372,7 +370,9 @@ async function draw() {
   history.replaceState(null, '', `?date=${date}`);
   const empty = document.querySelector('#empty');
   empty.hidden = lessons.length > 0 || googleEvents.length > 0;
-  empty.textContent = teacher ? '이번 주에는 등록한 수업이 없어요.' : '이 달에는 수업이 없어요.';
+  empty.replaceChildren(...(teacher
+    ? ['이번 주에는 등록한 수업이 없어요. 수업은 ', h('a', { href: '/groups' }, '수업 그룹'), '에서 등록해요.']
+    : ['이 달에는 수업이 없어요.']));
   if (teacher) drawWeek(from, lessons, googleEvents);
   else drawMonth(from, to, lessons, googleEvents);
 }
