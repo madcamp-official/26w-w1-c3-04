@@ -127,7 +127,7 @@ export function lessonRoutes({ db, calendarSync = null }) {
       );
       return { groupId: group.id, ids: rows.map((row) => row.id) };
     });
-    await calendarSync?.pushLessonsForGroup(groupId, ids);
+    calendarSync?.pushLessonsForGroup(groupId, ids); // Google에는 답을 보낸 뒤에 이어서 저장한다
     res.status(201).json({ ids });
   });
 
@@ -138,7 +138,7 @@ export function lessonRoutes({ db, calendarSync = null }) {
       const lesson = await findLesson(tx, req.user.id, lessonId(req));
       return { lesson, extra: await work(tx, lesson, req) };
     });
-    if (afterCommit) await afterCommit(result.lesson, result.extra);
+    afterCommit?.(result.lesson, result.extra); // Google 저장은 기다리지 않는다. 오류는 calendar.js가 처리한다
     res.json({ ok: true });
   };
 

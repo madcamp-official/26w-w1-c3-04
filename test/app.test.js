@@ -127,6 +127,12 @@ async function api(user, method, path, body) {
   return { status: res.status, data: await res.json() };
 }
 
+// 수업을 저장하면 Google에는 답을 보낸 뒤에 이어서 저장한다. 그 일이 끝날 때까지 2초 안에서 기다린다.
+async function soon(check) {
+  for (let i = 0; i < 200 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(check(), `Google에 저장되지 않았어요: ${check}`);
+}
+
 const math = {
   name: '고2 수학', subject: '수학', schoolLevel: 'high', color: '#2563EB',
   times: [{ weekday: 2, start: '17:00', end: '18:30' }, { weekday: 4, start: '17:00', end: '18:30' }],
@@ -766,9 +772,8 @@ test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, asy
   const teacherStore = await myCalendar('gcal-t');
   const teacherPrimary = fakeStore('refresh-gcal-t', 'primary');
   const studentStore = await myCalendar('gcal-s');
-  assert.equal(teacherStore.size, 1);
+  await soon(() => teacherStore.size === 1 && studentStore.size === 1);
   assert.equal(teacherPrimary.size, 0);
-  assert.equal(studentStore.size, 1);
 
   // 교사의 Google 캘린더에서 수업 시간을 옮긴 뒤 Pull -> TutorLog와 학생 Google 캘린더에 반영
   const [teacherEvent] = teacherStore.values();
@@ -805,7 +810,7 @@ test('Google 캘린더를 연결하고 양방향 동기화한다', { skip }, asy
 
   // 수업 삭제 -> Google 캘린더에서도 삭제되고 연결 해제 가능
   assert.equal((await api(teacher, 'DELETE', `/lessons/${ids[0]}`)).status, 200);
-  assert.equal(teacherStore.get(teacherEvent.id).status, 'cancelled');
+  await soon(() => teacherStore.get(teacherEvent.id).status === 'cancelled');
   assert.equal((await api(teacher, 'DELETE', '/calendar/connection')).status, 200);
   assert.equal((await api(teacher, 'GET', '/calendar/status')).data.connected, false);
 });
@@ -817,6 +822,7 @@ test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 �
   const [a, b] = (await api(teacher, 'POST', '/lessons', lesson(groupId, { weeks: 2 }))).data.ids;
   const store = await myCalendar('del-t');
   const live = () => [...store.values()].filter((event) => event.status !== 'cancelled');
+  await soon(() => live().length === 2);
   const remove = (id) => {
     const event = live().find((item) => item.extendedProperties.private.tutorlogLessonId === id);
     store.set(event.id, { id: event.id, status: 'cancelled', etag: `"gone-${id}"` });
@@ -834,14 +840,17 @@ test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 �
 
   assert.equal((await api(student, 'POST', `/lessons/${a}/keep`)).status, 403);
   await api(teacher, 'POST', `/lessons/${a}/keep`);
-  assert.deepEqual(live().map((event) => event.extendedProperties.private.tutorlogLessonId), [a]);
+  await soon(() => live().length === 1);
+  assert.equal(live()[0].extendedProperties.private.tutorlogLessonId, a);
   await api(teacher, 'PUT', `/lessons/${b}/canceled`, { canceled: true });
   assert.equal(live().length, 1);
   assert.equal((await see(teacher, b)).recheck, false);
   assert.equal((await api(teacher, 'GET', '/notifications')).data.some((n) => n.recheckId), false);
   // 학생 캘린더에는 휴강으로 남고, 바쁜 시간으로 세지 않는다
-  const off = [...(await myCalendar('del-s')).values()].find((event) => event.summary.includes('휴강'));
-  assert.equal(off.transparency, 'transparent');
+  const studentStore = await myCalendar('del-s');
+  const findOff = () => [...studentStore.values()].find((event) => event.summary.includes('휴강'));
+  await soon(findOff);
+  assert.equal(findOff().transparency, 'transparent');
 
   // Google에서 시간을 옮기면 학생과 학부모에게 알림이 간다
   const [event] = live();
@@ -862,7 +871,36 @@ test('Google에서 지운 수업은 휴강할지 다시 추가할지 교사가 �
   store.clear();
   const made = api(teacher, 'POST', '/lessons', lesson(groupId, { date: '2090-02-10' }));
   await Promise.all([made, ...[1, 2, 3].map(() => api(teacher, 'POST', '/calendar/sync'))]);
+  await api(teacher, 'POST', '/calendar/sync');
   assert.equal(live().length, 1);
+});
+
+test('Google이 느려도 수업 저장은 기다리지 않고, 저장하는 사이에 지운 수업은 Google에도 남지 않는다', { skip }, async () => {
+  const { teacher, groupId } = await makeClass('slow');
+  await connectCalendar(teacher, 'slow-t');
+  const store = await myCalendar('slow-t');
+  const { createEvent } = calendarClient;
+  let started = 0;
+  let open;
+  const gate = new Promise((resolve) => { open = resolve; });
+  calendarClient.createEvent = async (...args) => {
+    started += 1;
+    await gate; // 문을 열기 전에는 Google이 답하지 않는다
+    return createEvent(...args);
+  };
+  try {
+    const { status, data } = await api(teacher, 'POST', '/lessons', lesson(groupId, { weeks: 2 }));
+    assert.equal(status, 201);
+    await soon(() => started === 1);
+    assert.equal((await api(teacher, 'DELETE', `/lessons/${data.ids[0]}`)).status, 200);
+    open();
+    await soon(() => store.size === 2 && [...store.values()].filter((event) => event.status === 'cancelled').length === 1);
+    const [left] = [...store.values()].filter((event) => event.status !== 'cancelled');
+    assert.equal(left.extendedProperties.private.tutorlogLessonId, data.ids[1]);
+  } finally {
+    open();
+    calendarClient.createEvent = createEvent;
+  }
 });
 
 test('예전에 기본 캘린더로 연결한 사람은 다시 연결하면 TutorLog 캘린더로 옮긴다', { skip }, async () => {

@@ -322,13 +322,20 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
         }
 
         if (saved?.id) {
-          await db.query(
-            `INSERT INTO google_events (lesson_id, user_id, google_event_id, etag, synced_at)
-             VALUES ($1, $2, $3, $4, now())
-             ON CONFLICT (lesson_id, user_id)
-             DO UPDATE SET google_event_id = excluded.google_event_id, etag = excluded.etag, synced_at = now()`,
-            [lesson.id, userId, saved.id, saved.etag ?? null],
-          );
+          try {
+            await db.query(
+              `INSERT INTO google_events (lesson_id, user_id, google_event_id, etag, synced_at)
+               VALUES ($1, $2, $3, $4, now())
+               ON CONFLICT (lesson_id, user_id)
+               DO UPDATE SET google_event_id = excluded.google_event_id, etag = excluded.etag, synced_at = now()`,
+              [lesson.id, userId, saved.id, saved.etag ?? null],
+            );
+          } catch (error) {
+            // 23503: Google에 저장하는 사이에 선생님이 수업을 지웠다. 방금 만든 일정도 지운다
+            if (error.code !== '23503') throw error;
+            await calendarClient.deleteEvent(refreshToken, conn.calendarId, saved.id);
+            continue;
+          }
           count += 1;
         }
       }
@@ -382,12 +389,12 @@ export function createCalendarSync({ db, google, calendarClient, cipher }) {
     }
     for (const [userId, eventIds] of byUser) {
       try {
-        await withConnection(userId, async (conn, refreshToken) => {
+        await inLine(userId, () => withConnection(userId, async (conn, refreshToken) => {
           if (!conn.pushEnabled) return;
           for (const eventId of eventIds) {
             await calendarClient.deleteEvent(refreshToken, conn.calendarId, eventId);
           }
-        });
+        }));
       } catch (error) {
         console.error(`Google 캘린더 삭제 동기화 실패(user=${userId}):`, error.message);
       }

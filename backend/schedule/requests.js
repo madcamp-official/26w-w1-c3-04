@@ -179,7 +179,7 @@ export function requestRoutes({ db, calendarSync = null }) {
       });
       return { groupId: request.groupId, lessonId: request.lessonId };
     });
-    if (approved) await calendarSync?.pushLessonsForGroup(approved.groupId, [approved.lessonId]);
+    if (approved) calendarSync?.pushLessonsForGroup(approved.groupId, [approved.lessonId]); // Google 저장은 기다리지 않는다
     res.json({ ok: true, done: Boolean(approved) });
   });
 
