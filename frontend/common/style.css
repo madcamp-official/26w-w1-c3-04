@@ -12,6 +12,8 @@
 
 * { box-sizing: border-box; }
 
+html { scroll-padding-top: 110px; } /* 고정된 제목에 가려지지 않게 한다 */
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -174,7 +176,8 @@ a { color: inherit; }
   font-weight: 700;
 }
 
-.page-head { display: flex; align-items: center; gap: 24px; min-height: 50px; margin: 6px 0 18px; color: #fff; }
+/* 제목과 오른쪽 버튼은 화면을 내려도 맨 위에 고정된다. 위 여백까지 배경을 칠해 카드가 비치지 않게 한다 */
+.page-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 24px; min-height: 98px; margin-top: -24px; padding: 24px 0 18px; background: var(--bg); color: #fff; }
 .page-head > img { width: 36px; height: 36px; }
 .page-head h1 { font-size: 24px; line-height: 1.4; }
 .page-head > div { flex: 1; }
@@ -270,7 +273,7 @@ a { color: inherit; }
   .sidebar { flex-flow: row wrap; width: auto; align-items: center; }
   .profile { width: 100%; margin-bottom: 4px; }
   .grid, .grid.edit { grid-template-columns: minmax(0, 1fr); }
-  .page-head { flex-wrap: wrap; gap: 12px; }
+  .page-head { flex-wrap: wrap; gap: 12px; min-height: 0; margin-top: 0; padding: 8px 0; }
 }
 .link { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
 dialog.card { width: min(420px, calc(100vw - 24px)); border: 0; }
@@ -335,18 +338,17 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .choices input:focus-visible + span { outline: 3px solid #2563eb; outline-offset: 2px; }
 
 /* 수업 블록. --color는 그룹 색, --text는 그 위에서 잘 보이는 글자색 */
-.lesson { display: flex; flex-direction: column; overflow: hidden; padding: 6px 10px; border: 2px solid var(--color); border-radius: 10px; background: var(--color); color: var(--text); font-size: 13px; line-height: 1.45; text-decoration: none; }
-.lesson:not(.past, .canceled, .google-event) { border-color: color-mix(in srgb, var(--color) 85%, #000); }
+.lesson { display: flex; flex-direction: column; overflow: hidden; padding: 8px 12px; border-radius: 10px; background: var(--color); color: var(--text); font-size: 13px; line-height: 1.45; text-decoration: none; }
 .lesson strong { font-size: 14px; }
 .lesson strong, .lesson span { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lesson .state { font-weight: 700; }
-.lesson.pending { border-style: dashed; background: color-mix(in srgb, var(--color) 8%, #fff); color: var(--ink); }
-.lesson.past { border-color: transparent; background: color-mix(in srgb, var(--color) 15%, #f4f4f5); color: var(--sub); }
-.lesson.canceled { border-color: #e9eaec; background: #e9eaec; color: var(--sub); }
+.lesson.pending { background: color-mix(in srgb, var(--color) 28%, #fff); color: var(--ink); }
+.lesson.past { background: color-mix(in srgb, var(--color) 15%, #f4f4f5); color: var(--sub); }
+.lesson.canceled { background: #e9eaec; color: var(--sub); }
 .lesson.canceled strong { text-decoration: line-through; }
 /* Google 캘린더에서 지워서 다시 확인해야 하는 수업 */
-.lesson.recheck { border: 2px dashed #b45309; background: #fffbeb; color: #78350f; }
-.lesson.google-event { border: 2px dashed #0284c7; background: #f0f9ff; color: #0c4a6e; }
+.lesson.recheck { background: #fef3c7; color: #78350f; }
+.lesson.google-event { background: #e0f2fe; color: #0c4a6e; }
 
 .google-sync-card { gap: 12px; padding: 18px 22px; }
 #home-google-sync .button { margin-top: 0; }
@@ -377,7 +379,7 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .week .hours span { display: block; height: var(--hour); color: var(--sub); font-size: 13px; line-height: 1; transform: translateY(-6px); }
 .week .hours span:last-child { height: 0; }
 .week-day { position: relative; border-bottom: 1px solid var(--line); background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px var(--hour)); }
-.week-day .lesson { position: absolute; padding: 3px 4px; font-size: 12px; line-height: 1.35; letter-spacing: -.3px; }
+.week-day .lesson { position: absolute; padding: 5px 6px; font-size: 12px; line-height: 1.35; letter-spacing: -.3px; }
 .week-day .lesson strong { font-size: 13px; }
 
 /* 캘린더의 월간 달력 */
