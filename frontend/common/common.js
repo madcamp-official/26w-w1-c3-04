@@ -5,7 +5,21 @@ export const SCHOOL_LEVELS = { elementary: '초등학생 이하', middle: '중�
 export const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
 
 // 서버에 요청을 보내고 답을 받는다. 예: await api('POST', '/groups', { ... })
-export async function api(method, path, body) {
+// 같은 것을 동시에 두 번 물으면(예: 학부모의 자녀 요약과 홈) 한 번만 보내고 답을 나눠 쓴다.
+const asking = new Map(); // 주소 -> 아직 답이 오지 않은 요청
+export function api(method, path, body) {
+  if (method !== 'GET') {
+    asking.clear(); // 무언가 바꾸면, 그 전에 물어본 답은 나눠 쓰지 않는다
+    return send(method, path, body);
+  }
+  if (!asking.has(path)) {
+    const answer = send(method, path).finally(() => { if (asking.get(path) === answer) asking.delete(path); });
+    asking.set(path, answer);
+  }
+  return asking.get(path);
+}
+
+async function send(method, path, body) {
   const isFile = body instanceof Blob;
   let res;
   try {
@@ -18,7 +32,10 @@ export async function api(method, path, body) {
     throw new Error('서버에 연결하지 못했어요. 인터넷을 확인해 주세요.');
   }
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) location.href = '/login'; // 로그인이 풀렸으면 로그인 화면으로
+  if (res.status === 401) { // 로그인이 풀렸으면 로그인 화면으로
+    forgetMe();
+    location.href = '/login';
+  }
   if (!res.ok) throw Object.assign(new Error(data.error ?? '잠시 문제가 생겼어요.'), { conflict: data.conflict });
   return data;
 }
@@ -166,12 +183,69 @@ function shrinkHeadOnScroll() {
   update();
 }
 
+// 내 이름과 역할을 이 탭에 기억해 둔다. 화면을 옮길 때마다 서버의 답을 기다리지 않고 메뉴부터 그리려는 것이다.
+const ME_KEY = 'tutorlog-me'; // 로그인 화면(auth.js)에서도 지운다
+let allRead = false; // 이 화면에서 알림을 읽었는지
+
+function savedMe() {
+  try { return JSON.parse(sessionStorage.getItem(ME_KEY)); } catch { return null; }
+}
+function saveMe(me) {
+  try { sessionStorage.setItem(ME_KEY, JSON.stringify(me)); } catch { /* 기억하지 못해도 쓸 수 있다 */ }
+}
+export function forgetMe() {
+  try { sessionStorage.removeItem(ME_KEY); } catch { /* 위와 같다 */ }
+}
+
+// 알림을 읽으면 종의 점을 지운다.
+export function markAllRead() {
+  allRead = true;
+  const me = savedMe();
+  if (me) saveMe({ ...me, unread: false });
+  document.querySelector('.bell .new')?.remove();
+}
+
+async function loadMe() {
+  const me = await api('GET', '/me');
+  if (allRead) me.unread = false;
+  saveMe(me);
+  return me;
+}
+
 // 왼쪽 메뉴를 그리고 로그인한 사람의 정보를 돌려준다.
 export async function startPage(current, { only } = {}) {
   shrinkHeadOnScroll();
-  const me = await api('GET', '/me');
+  const saved = savedMe();
+  const loading = loadMe();
+  const me = saved ?? await loading;
   if (only && !only.includes(me.role)) location.replace('/home');
+  drawSidebar(current, me);
+  // 기억해 둔 것으로 먼저 그렸으면, 서버의 답이 왔을 때 달라진 것만 고친다.
+  if (saved) {
+    loading.then((now) => {
+      if (now.email !== saved.email || now.role !== saved.role) location.reload(); // 다른 계정으로 로그인했다
+      else if (JSON.stringify(now) !== JSON.stringify(saved)) document.querySelector('.sidebar .profile')?.replaceWith(profileBox(current, now));
+    }).catch(() => {}); // 서버에 문제가 있으면 화면의 다른 요청이 이유를 보여 준다
+  }
+  return me;
+}
 
+// 사이드바 맨 위의 내 이름과 알림 종
+const profileBox = (current, me) => h('div', { class: 'profile' },
+  h('a', { class: 'me', href: '/profile', 'aria-label': `${me.name} 프로필 설정`, 'aria-current': current === '프로필' ? 'page' : null },
+    avatar(me.name, me.photoUrl), h('span', { class: 'grow' }, h('strong', {}, me.name), h('small', {}, ROLE_NAMES[me.role]))),
+  h('a', { class: 'bell', href: '/notifications', 'aria-label': me.unread ? '알림, 새 알림 있음' : '알림', 'aria-current': current === '알림' ? 'page' : null },
+    icon('bell'), me.unread ? h('span', { class: 'new' }) : null));
+
+// 메뉴에 마우스를 올리면 그 화면의 HTML을 미리 받아 둔다. 지원하지 않는 브라우저는 그냥 지나친다.
+function prefetchMenus() {
+  if (!HTMLScriptElement.supports?.('speculationrules') || document.querySelector('[type=speculationrules]')) return;
+  document.head.append(h('script', { type: 'speculationrules' }, JSON.stringify({
+    prefetch: [{ where: { selector_matches: '.sidebar a' }, eagerness: 'moderate' }],
+  })));
+}
+
+function drawSidebar(current, me) {
   const teacher = me.role === 'teacher';
   const menus = [
     ['홈', '/home', 'home'],
@@ -186,18 +260,14 @@ export async function startPage(current, { only } = {}) {
   const link = ([label, href, name]) => h('a', { href, 'aria-current': current === label ? 'page' : null }, icon(name), label);
 
   document.querySelector('.sidebar')?.replaceChildren(
-    h('div', { class: 'profile' },
-      h('a', { class: 'me', href: '/profile', 'aria-label': `${me.name} 프로필 설정`, 'aria-current': current === '프로필' ? 'page' : null },
-        avatar(me.name, me.photoUrl), h('span', { class: 'grow' }, h('strong', {}, me.name), h('small', {}, ROLE_NAMES[me.role]))),
-      h('a', { class: 'bell', href: '/notifications', 'aria-label': me.unread ? '알림, 새 알림 있음' : '알림', 'aria-current': current === '알림' ? 'page' : null },
-        icon('bell'), me.unread ? h('span', { class: 'new' }) : null)),
+    profileBox(current, me),
     me.role === 'parent' ? h('div', { id: 'children' }) : '', // 자녀 요약은 프로필 바로 아래
     ...menus.map(link),
     ...(teacher ? [groupMenu(current, study, link)] : study.map(link)), // 초대 코드는 프로필의 수업 추가에서 넣는다
     h('button', { type: 'button', class: 'logout', onclick: (event) => run(event.currentTarget, logout) }, icon('logout'), '로그아웃'),
   );
   if (me.role === 'parent') showChildren().catch(() => {}); // 요약을 못 불러와도 화면은 쓸 수 있다
-  return me;
+  prefetchMenus();
 }
 
 // 교사의 수업 그룹 메뉴. 화살표를 누르면 과제, 진도, 피드백이 펼쳐진다.
@@ -243,5 +313,6 @@ export function progressBar(percent, color) {
 
 export async function logout() {
   await api('POST', '/logout');
+  forgetMe();
   location.href = '/login';
 }

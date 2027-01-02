@@ -36,14 +36,14 @@ export function googleBlock(event) {
 
 export const dayLabel = (day) => h('span', { class: day === today() ? 'day today' : 'day', 'aria-current': day === today() ? 'date' : null }, dayNumber(day));
 
-// 기간 안의 수업과 개인 Google 일정을 불러온다. sync는 /calendar/status 의 답이다.
-export async function loadEvents(from, to, sync) {
-  const withGoogle = sync?.connected && sync.status === 'connected' && sync.calendarSelected && sync.pullEnabled;
-  const [lessons, googleEvents] = await Promise.all([
-    api('GET', `/lessons?from=${from}&to=${to}`),
-    withGoogle ? api('GET', `/calendar/google-events?from=${from}&to=${to}`).catch(() => []) : [],
-  ]);
-  return { lessons, googleEvents };
+// 기간 안의 수업과 개인 Google 일정을 불러온다. sync는 /calendar/status 의 답이거나, 그 답을 기다리는 요청이다.
+// Google의 답은 늦을 수 있어서 수업부터 show로 보여 주고(googleEvents는 null), Google 일정이 오면 show를 한 번 더 부른다.
+export async function loadEvents(from, to, sync, show) {
+  const loading = Promise.resolve(sync).then((status) => (status?.connected && status.status === 'connected' && status.calendarSelected && status.pullEnabled
+    ? api('GET', `/calendar/google-events?from=${from}&to=${to}`) : [])).catch(() => []);
+  const lessons = await api('GET', `/lessons?from=${from}&to=${to}`);
+  show({ lessons, googleEvents: null });
+  loading.then((googleEvents) => show({ lessons, googleEvents }));
 }
 
 // 겹치는 수업과 Google 일정을 옆으로 나란히 놓는다. hour는 한 시간의 높이(px)다.
@@ -84,7 +84,7 @@ function placeInDay(items, firstMinute, hour) {
 function drawWeek(box, from, { lessons, googleEvents }) {
   const items = [
     ...lessons.map((l) => ({ ...l, kind: 'lesson' })),
-    ...googleEvents.map((e) => ({ ...e, kind: 'google' })),
+    ...(googleEvents ?? []).map((e) => ({ ...e, kind: 'google' })),
   ];
   const first = Math.min(10, ...items.map((item) => Math.floor(toMinutes(item.start) / 60)));
   const last = Math.max(22, ...items.map((item) => Math.ceil(toMinutes(item.end) / 60)));
@@ -112,6 +112,7 @@ const weekText = (from, to) =>
 export function createMyWeek(card) {
   let date = today();
   let sync; // 처음 그릴 때 한 번만 불러온다
+  let drawn; // 지금 그려져 있는 주
   let loading = 0;
   const range = h('span', { class: 'sub grow', 'aria-live': 'polite' });
   const box = h('div');
@@ -125,10 +126,13 @@ export function createMyWeek(card) {
     const from = monday(date);
     const to = addDays(from, 6);
     sync ??= api('GET', '/calendar/status').catch(() => null);
-    const events = await loadEvents(from, to, await sync);
-    if (mine !== loading) return; // 그 사이에 다른 주로 넘어갔다
-    range.textContent = weekText(from, to);
-    drawWeek(box, from, events);
+    await loadEvents(from, to, sync, (events) => {
+      if (mine !== loading) return; // 그 사이에 다른 주로 넘어갔다
+      if (drawn === from && events.googleEvents?.length === 0) return; // 더할 Google 일정이 없다
+      range.textContent = weekText(from, to);
+      drawWeek(box, from, events);
+      drawn = from;
+    });
   }
 
   card.replaceChildren(

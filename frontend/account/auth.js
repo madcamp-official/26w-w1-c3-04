@@ -9,6 +9,7 @@ const errors = {
   role_student: '학생으로 가입한 계정이에요. 학생 탭에서 로그인해 주세요.',
   role_parent: '학부모로 가입한 계정이에요. 학부모 탭에서 로그인해 주세요.',
 };
+try { sessionStorage.removeItem('tutorlog-me'); } catch { /* 저장소를 못 쓰는 브라우저 */ } // 이 탭에 기억해 둔 예전 계정을 지운다
 const params = new URLSearchParams(location.search);
 const error = params.get('error');
 const message = document.querySelector('.message');
